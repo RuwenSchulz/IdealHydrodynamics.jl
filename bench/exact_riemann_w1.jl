@@ -36,7 +36,7 @@
 module ExactRiemannW1
 
 export solve_riemann_w1, sample_riemann_w1, RiemannW1Solution, max_signal_speed_w1,
-       check_invariants
+       check_invariants, lax_margin
 
 @inline k_of(Γ) = sqrt(Γ - 1)
 @inline e_of_p(p, Γ) = p / (Γ - 1)
@@ -104,6 +104,31 @@ function shock_speed_w1(ea, va, eb, Γ, side)
     r2 = (-B - sqrt(disc)) / (2A)
     # a left-going shock outruns the fluid to the left, a right-going one to the right
     return side == +1 ? min(r1, r2) : max(r1, r2)
+end
+
+@inline λminus(v, Γ) = v - k_of(Γ) * sqrt(max(1 - v^2, 0.0))
+@inline λplus(v, Γ)  = v + k_of(Γ) * sqrt(max(1 - v^2, 0.0))
+
+"""
+    lax_margin(va, vb, S, Γ, side) -> Float64
+
+How comfortably a shock satisfies the Lax entropy condition — positive means admissible, and the
+value is the smallest of the three margins in units of the sound speed.
+
+For the LEFT (λ₋, 1-family) wave the shock separates the unshocked state spatially left from the
+star state right, so characteristics of that family must run INTO it from both sides,
+`λ₋(a) > S > λ₋(b)`, while the contact behind it must run ahead of it, `S < v_b`. The right
+(λ₊, 3-family) wave mirrors that. Rankine–Hugoniot alone does not pick the admissible branch —
+the reversed jump satisfies it just as well — so this is an independent condition on the root the
+solver chose, not a restatement of how it was found.
+"""
+function lax_margin(va, vb, S, Γ, side)
+    k = k_of(Γ)
+    if side == +1
+        return min(λminus(va, Γ) - S, S - λminus(vb, Γ), vb - S) / k
+    else
+        return min(λplus(vb, Γ) - S, S - λplus(va, Γ), S - vb) / k
+    end
 end
 
 """Residual of BOTH Rankine-Hugoniot conditions — an independent check on a shock."""
@@ -195,11 +220,13 @@ function sample_riemann_w1(sol::RiemannW1Solution, ξs::AbstractVector)
 end
 
 """
-    check_invariants(Γ; …) -> (raref_err, shock_err)
+    check_invariants(Γ; …) -> (raref_err, shock_err, lax_margin)
 
 Independent re-derivation. The rarefaction closed forms are compared against RK4 integration of
 `d(ln e)/dv = Γ/(λ_∓ - Γv)`; the shock quadratic is compared against the residual of BOTH
-Rankine-Hugoniot conditions (only one combination of which was used to derive it).
+Rankine-Hugoniot conditions (only one combination of which was used to derive it), and the
+smallest Lax entropy margin over the same shocks — Rankine-Hugoniot does not by itself exclude the
+inadmissible branch, so that margin is an independent statement about the root the solver picks.
 """
 function check_invariants(Γ = 5/3; nsteps = 200_000)
     worst_r = 0.0
@@ -219,14 +246,15 @@ function check_invariants(Γ = 5/3; nsteps = 200_000)
         closed = raref_e(θb, θa, ea, Γ, side)
         worst_r = max(worst_r, abs(exp(lne) - closed) / closed)
     end
-    worst_s = 0.0
+    worst_s = 0.0; worst_lax = Inf
     for side in (+1, -1), (ea, va, eb) in ((1.5, 0.0, 5.0), (1.5, 0.0, 30.0),
                                            (0.3, 0.2, 1.0), (2.0, -0.4, 9.0))
         S = shock_speed_w1(ea, va, eb, Γ, side)
         vb = (S * (eb - ea) + Γ * ea * va) / (Γ * eb)
         worst_s = max(worst_s, rh_residual_w1(ea, va, eb, vb, S, Γ))
+        worst_lax = min(worst_lax, lax_margin(va, vb, S, Γ, side))
     end
-    return worst_r, worst_s
+    return worst_r, worst_s, worst_lax
 end
 
 end # module

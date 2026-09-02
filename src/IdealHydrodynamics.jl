@@ -26,6 +26,7 @@ using StaticArrays, LinearAlgebra, Printf
 export FluidSystem, SRHD, W1, sound_speed
 # --- state conversion, fluxes, characteristics ---------------------------------------------
 export cons2prim, prim2cons, primitives, flux, wavespeeds, max_signal_speed
+export prim_jacobian, eigenvectors
 # --- approximate Riemann solvers -----------------------------------------------------------
 export rusanov_flux, hll_flux, hllc_flux
 # --- reconstruction ------------------------------------------------------------------------
@@ -186,6 +187,75 @@ end
 @inline function wavespeeds(sys::W1, V::SVector{3,Float64})
     v = V[3]; cs = sound_speed(sys) * sqrt(max(1 - v * v, 0.0))
     return (v - cs, v + cs)
+end
+
+# ---------------------------------------------------------------------------------------------
+# Characteristic structure (for characteristic-variable reconstruction)
+# ---------------------------------------------------------------------------------------------
+
+"""
+    prim_jacobian(sys, V) -> SMatrix{3,3}
+
+The quasi-linear matrix `A` in `∂_t V + A ∂_x V = 0` for the PRIMITIVE variables `V = (n, p, v)`.
+
+For [`SRHD`](@ref) this comes from the covariant energy and Euler equations projected on `u^μ`,
+`∂_t p + v ∂_x p + Γ p W²(v ∂_t v + ∂_x v) = 0` and `w W²(∂_t v + v ∂_x v) + v ∂_t p + ∂_x p = 0`,
+solved for the time derivatives; the charge rides on top through `∂_t n + v ∂_x n + n W²(v ∂_t v +
+∂_x v) = 0`. `test/runtests.jl` checks the result against a finite-difference Jacobian built from
+`cons2prim ∘ flux ∘ prim2cons`, so the algebra is verified rather than asserted.
+"""
+@inline function prim_jacobian(sys::SRHD, V::SVector{3,Float64})
+    Γ = sys.Γ; n, p, v = V[1], V[2], V[3]
+    cs2 = Γ - 1
+    w  = Γ * p / (Γ - 1)              # enthalpy density e + p
+    W2 = 1 / (1 - v * v)
+    D  = 1 - cs2 * v * v
+    a11 = v * (1 - cs2) / D                       # = a22
+    a12 = w * cs2 / D
+    a21 = 1 / (W2 * W2 * w * D)
+    # n row: eliminate ∂_t v with the (p,v) block
+    an_p = -n * W2 * v * a21
+    an_v =  n * W2 * (1 - v * a11)
+    return @SMatrix [ v     an_p   an_v ;
+                      0.0   a11    a12  ;
+                      0.0   a21    a11  ]
+end
+
+@inline function prim_jacobian(sys::W1, V::SVector{3,Float64})
+    Γ = sys.Γ; n, p, v = V[1], V[2], V[3]
+    return @SMatrix [ v     0.0                            n            ;
+                      0.0   Γ * v                          Γ * p        ;
+                      0.0   (Γ-1)*(1 - Γ*v*v)/(Γ*p)        v * (2 - Γ)  ]
+end
+
+"""
+    eigenvectors(sys, V) -> (R, L)
+
+Right and left eigenvector matrices of [`prim_jacobian`](@ref), columns of `R` ordered
+`(λ₀, λ₋, λ₊)` — the contact first, then the two acoustic fields. `L = R⁻¹`, so `L*A*R` is the
+diagonal of the wave speeds.
+
+The contact eigenvector is `(1,0,0)` for both systems: the charge does not enter `T^{μν}`, so a
+jump in `n` alone is a pure contact. The acoustic ones follow from the 2×2 `(p,v)` block, with the
+`n` component fixed by the first row.
+"""
+@inline function eigenvectors(sys::FluidSystem, V::SVector{3,Float64})
+    A = prim_jacobian(sys, V)
+    v = V[3]
+    λm, λp = wavespeeds(sys, V)
+    a11, a12 = A[2,2], A[2,3]
+    an_p, an_v = A[1,2], A[1,3]
+    function acoustic(λ)
+        rp = a12                                  # (p, v) block eigenvector
+        rv = λ - a11
+        rn = (an_p * rp + an_v * rv) / (λ - v)    # first row: (v-λ)rn + an_p rp + an_v rv = 0
+        return SVector(rn, rp, rv)
+    end
+    rm = acoustic(λm); rp_ = acoustic(λp)
+    R = @SMatrix [ 1.0  rm[1]  rp_[1] ;
+                   0.0  rm[2]  rp_[2] ;
+                   0.0  rm[3]  rp_[3] ]
+    return R, inv(R)
 end
 
 # ---------------------------------------------------------------------------------------------
@@ -409,9 +479,11 @@ reusing them keeps the right-hand side allocation-free.
 """
 struct Workspace
     V::Matrix{Float64}      # primitives (n, p, v) per cell
-    S::Matrix{Float64}      # limited primitive slopes per cell
+    S::Matrix{Float64}      # limited slopes per cell
+    trouble::Vector{Bool}   # cells whose slope is forced to zero this step (see `simulate`)
 end
-Workspace(Nx::Integer) = Workspace(Matrix{Float64}(undef, 3, Nx), zeros(3, Nx))
+Workspace(Nx::Integer) =
+    Workspace(Matrix{Float64}(undef, 3, Nx), zeros(3, Nx), falses(Nx))
 Workspace(grid::Grid) = Workspace(grid.Nx)
 
 """
@@ -433,7 +505,7 @@ that memory.
 """
 function hydro_rhs!(dU::AbstractMatrix, U::AbstractMatrix, sys::FluidSystem, grid::Grid,
                     solver::F, ws::Workspace; bc::Symbol = :outflow,
-                    limiter::L = noslope) where {F,L}
+                    limiter::L = noslope, charwise::Bool = false) where {F,L}
     Nx = grid.Nx
     invdx = 1 / grid.dx
     V, S = ws.V, ws.S
@@ -451,8 +523,25 @@ function hydro_rhs!(dU::AbstractMatrix, U::AbstractMatrix, sys::FluidSystem, gri
         fill!(S, 0.0)
     else
         @inbounds for i in 2:Nx-1
-            for k in 1:3
-                S[k, i] = limiter(V[k, i] - V[k, i-1], V[k, i+1] - V[k, i])
+            if ws.trouble[i]                       # flagged by the a-posteriori pass in `simulate`
+                S[1, i] = 0.0; S[2, i] = 0.0; S[3, i] = 0.0
+                continue
+            end
+            if charwise
+                # Project the neighbouring differences onto the characteristic fields, limit
+                # there, and project back. Limiting the primitive variables directly lets a jump
+                # in one field leak into another; at a strong shock that shows up as an overshoot.
+                Vi = col(V, i)
+                Rm, Lm = eigenvectors(sys, Vi)
+                da = Lm * (Vi - col(V, i-1))
+                db = Lm * (col(V, i+1) - Vi)
+                sw = Rm * SVector(limiter(da[1], db[1]), limiter(da[2], db[2]),
+                                  limiter(da[3], db[3]))
+                S[1, i] = sw[1]; S[2, i] = sw[2]; S[3, i] = sw[3]
+            else
+                for k in 1:3
+                    S[k, i] = limiter(V[k, i] - V[k, i-1], V[k, i+1] - V[k, i])
+                end
             end
             # Positivity / causality guard. Requiring only that the reconstructed edge states be
             # POSITIVE is not enough: a slope may then take p to within round-off of zero, and the
@@ -513,9 +602,9 @@ end
 
 """Convenience method that allocates its own workspace — for one-off calls, not for a time loop."""
 hydro_rhs!(dU, U, sys::FluidSystem, grid::Grid, solver; bc::Symbol = :outflow,
-           limiter::Symbol = :none) =
+           limiter::Symbol = :none, charwise::Bool = false) =
     hydro_rhs!(dU, U, sys, grid, solver, Workspace(grid); bc,
-               limiter = limiter_function(limiter))
+               limiter = limiter_function(limiter), charwise)
 
 """
     is_admissible(sys, U) -> Bool
@@ -605,11 +694,15 @@ the limit as the reconstruction guard drops cells back to first order, hence the
 """
 function simulate(sys::FluidSystem, grid::Grid, U0::AbstractMatrix;
                   solver = hll_flux, integrator::Symbol = :ssprk2, limiter::Symbol = :mc,
+                  limiter_space::Symbol = :characteristic,
                   CFL::Real = 0.4, t_final::Real = 0.2, bc::Symbol = :outflow,
                   snapshot_times::Vector{Float64} = Float64[], maxsteps::Int = 2_000_000,
                   safeguard::Bool = true)
     integrator in INTEGRATORS || throw(ArgumentError("integrator must be one of $INTEGRATORS"))
     lim = limiter_function(limiter)
+    limiter_space in (:primitive, :characteristic) ||
+        throw(ArgumentError("limiter_space must be :primitive or :characteristic"))
+    charw = limiter !== :none && limiter_space === :characteristic
     if limiter !== :none && integrator === :euler
         @warn("MUSCL reconstruction with forward Euler is not TVD and does not converge — the " *
               "error GROWS with resolution (bench B2). Use :ssprk2 or :ssprk3.",
@@ -625,6 +718,7 @@ function simulate(sys::FluidSystem, grid::Grid, U0::AbstractMatrix;
     si = 1
     nfallback = 0; nreduce = 0
     Usave = similar(U)
+    Nx_ws = grid.Nx
     while t < t_final - 1e-14 && steps < maxsteps
         dt = cfl_dt(sys, U, grid, CFL, t, t_final)
         if si <= length(snapq) && t + dt > snapq[si]      # land exactly on a requested snapshot
@@ -639,36 +733,49 @@ function simulate(sys::FluidSystem, grid::Grid, U0::AbstractMatrix;
         # it is the reconstruction and not the flux. Retry the WHOLE step (which keeps every
         # attempt conservative): first-order first, then progressively smaller dt.
         copyto!(Usave, U)
+        fill!(ws.trouble, false)
         lim_try = lim; attempt = 0
         while true
         if integrator === :euler
-            hydro_rhs!(k, U, sys, grid, solver, ws; bc, limiter = lim_try); nrhs += 1
+            hydro_rhs!(k, U, sys, grid, solver, ws; bc, limiter = lim_try, charwise = charw); nrhs += 1
             @. U = U + dt * k
         elseif integrator === :ssprk2
-            hydro_rhs!(k, U, sys, grid, solver, ws; bc, limiter = lim_try); nrhs += 1
+            hydro_rhs!(k, U, sys, grid, solver, ws; bc, limiter = lim_try, charwise = charw); nrhs += 1
             @. U1 = U + dt * k
             apply_bc!(U1, bc)
-            hydro_rhs!(k, U1, sys, grid, solver, ws; bc, limiter = lim_try); nrhs += 1
+            hydro_rhs!(k, U1, sys, grid, solver, ws; bc, limiter = lim_try, charwise = charw); nrhs += 1
             @. U = 0.5 * U + 0.5 * (U1 + dt * k)
         else # :ssprk3
-            hydro_rhs!(k, U, sys, grid, solver, ws; bc, limiter = lim_try); nrhs += 1
+            hydro_rhs!(k, U, sys, grid, solver, ws; bc, limiter = lim_try, charwise = charw); nrhs += 1
             @. U1 = U + dt * k
             apply_bc!(U1, bc)
-            hydro_rhs!(k, U1, sys, grid, solver, ws; bc, limiter = lim_try); nrhs += 1
+            hydro_rhs!(k, U1, sys, grid, solver, ws; bc, limiter = lim_try, charwise = charw); nrhs += 1
             @. U2 = 0.75 * U + 0.25 * (U1 + dt * k)
             apply_bc!(U2, bc)
-            hydro_rhs!(k, U2, sys, grid, solver, ws; bc, limiter = lim_try); nrhs += 1
+            hydro_rhs!(k, U2, sys, grid, solver, ws; bc, limiter = lim_try, charwise = charw); nrhs += 1
             @. U = (1/3) * U + (2/3) * (U2 + dt * k)
         end
         apply_bc!(U, bc)
         (!safeguard || is_admissible(sys, U)) && break
+        # Localise the damage: flag only the cells that actually went bad, plus their immediate
+        # neighbours (cell i's update reads the faces i∓1/2, which read the slopes of i∓1), and
+        # retry. The rest of the grid keeps its second-order slopes, which is the whole point —
+        # a step-global drop to first order costs accuracy everywhere for one bad cell. If
+        # flagging stops growing the mask and the step is still inadmissible, shrink dt.
+        grew = false
+        @inbounds for i in 1:Nx_ws
+            cell_admissible(sys, col(U, i)) && continue
+            for j in max(i-1, 1):min(i+1, Nx_ws)
+                ws.trouble[j] || (ws.trouble[j] = true; grew = true)
+            end
+        end
         copyto!(U, Usave); attempt += 1
-        if attempt == 1
-            lim_try = noslope; nfallback += 1          # drop to first order
+        if grew
+            nfallback += 1                             # first order, but only where it is needed
         else
-            dt *= 0.5; nreduce += 1                    # then shrink the step
-            attempt > 40 && throw(ConsToPrimError(
-                "step could not be made admissible even at first order with dt reduced by 2^39",
+            dt *= 0.5; nreduce += 1
+            attempt > 60 && throw(ConsToPrimError(
+                "step could not be made admissible even at first order with dt reduced by 2^40",
                 col(U, 1)))
         end
         end

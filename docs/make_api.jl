@@ -14,6 +14,7 @@ const GROUPS = [
     "State conversion and fluxes"      => [:cons2prim, :prim2cons, :primitives, :flux,
                                            :wavespeeds, :max_signal_speed],
     "Approximate Riemann solvers"      => [:rusanov_flux, :hll_flux, :hllc_flux],
+    "Characteristic structure"         => [:prim_jacobian, :eigenvectors],
     "Reconstruction"                   => [:LIMITERS, :limiter_function, :minmod, :mc, :vanleer],
     "Grids, initial data, boundaries"  => [:Grid, :periodic_grid, :riemann_ic, :apply_bc!],
     "Running a simulation"             => [:simulate, :hydro_rhs!, :Workspace, :cfl_dt,

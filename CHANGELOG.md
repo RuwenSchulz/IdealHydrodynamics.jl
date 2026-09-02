@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.1 — 2026-09-03
+
+Closes the three items 0.2.0 left undone, each measured first.
+
+* **Characteristic-variable reconstruction** (`limiter_space = :characteristic`, now the default).
+  Measured the oscillation before building the fix: on ultrarelativistic two-shock collisions `mc`
+  overshoots by 3.94e-2 of the jump with a 17% total-variation excess. Projecting onto the
+  characteristic fields cuts that to 2.59e-4 (**152×**), restores TV/TV_exact to 1.002, and
+  improves L1 by 16–23% at the same time. Costs 1.8× in wall time. New `prim_jacobian` and
+  `eigenvectors`, verified against a finite-difference Jacobian (2.0e-8) with `L·A·R` diagonal to
+  1.3e-15.
+* **The a-posteriori safeguard is cell-local**, flagging only the troubled cells and their
+  neighbours instead of dropping the whole grid to first order. The v=±0.999 double-rarefaction
+  plateau goes from 0.26×p* to 0.62×p*.
+* **`lax_margin`** in the W1 exact solver — the Lax entropy condition, which Rankine–Hugoniot does
+  not imply. All shocks tested are admissible, smallest margin +0.036 c_s.
+
 ## 0.2.0 — 2026-09-02
 
 A debugging, benchmarking and packaging pass. See [`AUDIT.md`](AUDIT.md) for the measurements
@@ -9,7 +26,7 @@ behind every line here.
 
 * `Project.toml`, `src/`, `test/` — before this, `Pkg.add(url=…)` as advertised in the README could
   not work: there was no project file, no UUID and no `src/`.
-* 199 tests, two benchmark batteries of 10 gates each, six examples, CI.
+* A regression suite, two benchmark batteries of 10 gates each, six examples, CI.
 * The three original scripts moved to `legacy/`, fixed in place, each fix marked at the site.
 
 ### Added

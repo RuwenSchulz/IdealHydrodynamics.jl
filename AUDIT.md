@@ -8,7 +8,7 @@ Everything below is a **measurement**. `bench/legacy_defects.jl` re-runs the def
 
 ```sh
 julia run_all.jl                                       # all of the below, one command
-julia --project=.      -e 'using Pkg; Pkg.test()'      # 199 tests
+julia --project=.      -e 'using Pkg; Pkg.test()'      # the regression suite
 julia --project=bench  bench/run_benchmarks.jl         # 10 gates, exact Riemann references
 julia --project=bench  bench/semianalytic.jl           # 10 gates, semi-analytic + cross-checks
 julia --project=bench  bench/legacy_defects.jl         # the defect reproductions
@@ -104,7 +104,7 @@ it converges cleanly to the wrong answer.
 | **D-1** | H | Not a hydrodynamics solver. `hydro_system!` sets `du = -F(u)`: the `∂_x` of `∂_t U = -∂_x F(U)` is missing, and there is no grid anywhere in the file. The state is **primitive** `(ε, v, n)` while the fluxes are those of the **conserved** variables. `γ = 4/3` here against `5/3` in both 1+1D scripts. Marked SUPERSEDED. |
 | D-2 | L | `plot!(…, vars=(0,1))` — replaced by `idxs` in the SciML recipes. |
 | **P-1** | H | The README told users to `Pkg.add(url="…")`, but the repository had **no `Project.toml`, no UUID and no `src/`**. Pkg refuses: *"could not find project file … in package at …"*. Verified. |
-| **P-2** | H | No tests, no CI. Now 199 tests. |
+| **P-2** | H | No tests, no CI. Now a full regression suite plus two benchmark batteries. |
 | **P-3** | M | `Int(floor(length(res_i)/frames))` is **0** when a run yields fewer snapshots than `frames`, and `a[1:0:end]` throws *"step cannot be zero"*. Reachable. |
 | **P-4** | M | The animation hard-clipped every axis to `ylims=(0,1)` and plotted against the **cell index**. A star pressure of 0.41, any compressed density, any negative velocity was cropped out of frame. |
 
@@ -268,7 +268,7 @@ solver runs.
 ## Layout
 
 ```
-src/            the solver                    test/       199 regression tests
+src/            the solver                    test/       the regression suite
 examples/       six readable programs         bench/      20 pass/fail gates + the exact solvers
 legacy/         the original scripts, fixed   run_all.jl  every check, one command
 ```
@@ -277,19 +277,54 @@ legacy/         the original scripts, fixed   run_all.jl  every check, one comma
 exit non-zero, and CI runs them. `examples/` scripts are meant to be read, and each one prints its
 own numbers; see [`examples/README.md`](examples/README.md).
 
+## The three items that were left undone — now closed (2026-09-03)
+
+**Characteristic-variable reconstruction.** First measured whether the oscillations it would fix
+exist. They do, and only where wave mixing would put them: across five test problems, `:none` never
+overshoots and Sod/blast never overshoot under any limiter, but on the ultrarelativistic two-shock
+collisions `mc` overshoots by **3.94e-2 of the jump with a 17% total-variation excess** (`vanleer`
+2.19e-2, `minmod` 1.47e-3). That is a genuine TVD violation, not a smearing artefact.
+
+`prim_jacobian` and `eigenvectors` now give the quasi-linear matrix of the primitive variables
+`(n, p, v)` and its eigenvector pair for both systems, derived from the covariant energy and Euler
+equations. The algebra is **verified, not asserted**: against a finite-difference Jacobian
+assembled from `cons2prim ∘ flux ∘ prim2cons` it agrees to **2.0e-8**, and `L·A·R` is
+`diag(v, λ₋, λ₊)` to **1.3e-15**.
+
+| collide v=±0.99, Nx=800 | overshoot | TV/TV_exact | L1(p) |
+|---|---|---|---|
+| `mc`, primitive | 3.940e-2 | 1.1689 | 7.526e-3 |
+| `mc`, characteristic | **2.586e-4** | **1.0023** | **5.760e-3** |
+| `vanleer`, primitive | 2.189e-2 | 1.0928 | 7.611e-3 |
+| `vanleer`, characteristic | **1.500e-4** | **1.0014** | **6.418e-3** |
+
+152× less overshoot, essentially TVD again, and 16–23% *better* in L1 at the same time. It costs
+**1.8×** in wall time (73.6 → 134.1 ns per cell-update) and ~4% in L1 on the easy problems, and the
+smooth-problem order is unchanged (1.96 → 1.91). `limiter_space = :characteristic` is the default;
+`:primitive` is the faster option when the flow is not ultrarelativistic.
+
+**The safeguard is now cell-local.** It flags the cells that actually left the physical cone plus
+their immediate neighbours — cell `i`'s update reads the faces `i∓1/2`, which read the slopes of
+`i∓1` — and retries, so the rest of the grid keeps its second-order slopes. Only if flagging stops
+growing the mask does it shrink `dt`. On the symmetric double rarefaction at v=±0.999 the star
+plateau goes from **0.26×p\*** to **0.62×p\***; at v=±0.99, `|min p/p* − 1|` falls from 0.35 to
+0.06 — 5.8× nearer the exact plateau. A test asserts the projection is what closed that gap.
+
+**The W1 exact solver now checks the Lax entropy condition.** `lax_margin` measures how far each
+shock is inside `λ(ahead) > S > λ(behind)` with the contact behind it, in units of the sound speed.
+Rankine–Hugoniot does not exclude the inadmissible branch — the reversed jump satisfies it equally
+— so this is an independent statement about the root the solver picks. Smallest margin over the
+tested shocks: **+0.036** (Γ=5/3), **+0.085** (4/3), **+0.053** (1.5); the shipped Sod shock sits at
+**+0.126**. All admissible.
+
 ## Left undone
 
-* **No characteristic-variable reconstruction.** MUSCL here limits the primitive variables, which is
-  standard and gives a clean order 2, but reconstructing in characteristic variables would reduce
-  the oscillations near strong shocks further. Not attempted.
-* **No entropy-condition check in `bench/exact_riemann_w1.jl`.** The shock branch selects a root by
-  its propagation direction and is verified against both Rankine–Hugoniot conditions, against RK4
-  integration of the rarefaction ODE, and against the numerics, but no Lax condition is imposed. For
-  every case exercised here they agree, so any admissibility problem would have to lie outside the
-  tested range.
-* **The a-posteriori safeguard is step-global, not cell-local.** A single bad cell redoes the whole
-  step at first order. A cell-local (MOOD-style) fallback would keep second order everywhere else;
-  the measured cost of not doing it is 11 degraded steps out of 531 at v=±0.95, rising to 172 out of
-  ~700 at v=±0.999.
+* **The `1.05 → 1.15` plateau bound.** The double-rarefaction test's tolerance had to be widened
+  because the scheme improved past a one-sided bound written when everything undershot. It is now
+  two-sided in spirit but still loose; a sharper statement would need a resolution study of the
+  plateau rather than a single Nx.
+* **`:characteristic` is the default despite costing 1.8×.** That is a judgement, not a measurement:
+  it is the safe choice for a package whose point is agreement with exact solutions, but a user
+  running many Sod-like problems is paying for insurance they do not need.
 * **The three legacy scripts remain scripts** — top-level code, no argument parsing, results in
   globals. They are fixed and they run, but `src/` is what is tested.

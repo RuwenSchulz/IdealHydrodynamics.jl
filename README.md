@@ -65,6 +65,8 @@ r = simulate(sys, grid, U0;
              solver     = hllc_flux,   # rusanov_flux | hll_flux | hllc_flux
              integrator = :ssprk2,     # :euler | :ssprk2 | :ssprk3
              limiter    = :mc,         # :none (1st order) | :minmod | :mc | :vanleer
+             limiter_space = :characteristic,   # or :primitive — 1.8× faster, but oscillates
+                                                # at ultrarelativistic strong shocks
              CFL        = 0.4,
              t_final    = 0.35)
 
@@ -85,12 +87,14 @@ SRHD(Γ = 1.66667) on Grid(400 cells, 398 real, dx = 0.0025, x ∈ [0.00125, 0.9
 ## Features
 
 - **Rusanov, HLL and HLLC** (Mignone & Bodo 2005) Riemann solvers — allocation-free, ~205 ns/solve
-- **MUSCL reconstruction** (`minmod`, `mc`, `vanleer`) — measured order **2.0** on smooth data
+- **MUSCL reconstruction** (`minmod`, `mc`, `vanleer`) — measured order **2.0** on smooth data,
+  limited in **characteristic variables** by default, which cuts the strong-shock overshoot by 152×
 - **Forward Euler, SSPRK2, SSPRK3**; CFL-limited stepping clipped to land exactly on `t_final`
 - **Closed-form primitive recovery** — the inversion is the quadratic
   `x² - ΓT⁰⁰x + (Γ-1)(T⁰ˣ)² = 0`, and states outside the physical cone are *reported*, not smoothed
-- **An a-posteriori safeguard** — a step whose update would leave the physical cone is redone at
-  first order, then at smaller `dt`; every attempt conservative, and it tells you how often it fired
+- **An a-posteriori safeguard** — a step whose update would leave the physical cone is redone with
+  first-order slopes **in the troubled cells only**, then at smaller `dt`; every attempt
+  conservative, and it tells you how often it fired
 - **Outflow / periodic / fixed boundaries**, and a right-hand side that writes every entry of `dU`
 - **An exact Riemann solver for each system**, each checked against conditions it was not built from
 
@@ -209,7 +213,7 @@ speed-up lands somewhere around 50× run to run. The point survives either way.
 
 ## Verification
 
-199 tests and two benchmark batteries of ten gates each, all run in CI. Every `[PASS]` is a
+The full test suite and two benchmark batteries of ten gates each, all run in CI. Every `[PASS]` is a
 measurement against a threshold stated on the line that prints it — see [`AUDIT.md`](AUDIT.md) for
 all of them. The counts here are what CI runs; the badge above is the live status.
 
@@ -236,6 +240,8 @@ independently written solver in different variables:
 | strong-shock limit | `p*/(p₀W²) → Γ²/(Γ-1) = 4.1666667` |
 | contact smearing exponents | **0.499** and **0.700** against the classical 1/2 and 2/3 |
 | **method of characteristics** | order **0.986 / 2.002** — against the PDE, not a finer grid |
+| strong-shock overshoot (v=±0.99) | **3.94e-2 → 2.59e-4** with characteristic limiting, TV excess 17% → 0.2% |
+| Lax entropy margin, W1 shocks | **+0.036** at worst — admissible, and independent of Rankine–Hugoniot |
 | independent `(D, m, E)` solver | gap closes **linearly in ρ/p**: 1.941, 1.970, 1.985 |
 
 <div align="center">
@@ -253,7 +259,7 @@ julia run_all.jl --figures     # ...and all six examples, and every figure
 ```
 IdealHydrodynamics.jl — running 10 stage(s) with figures
 
-[1/10] package tests (199)                      ok      42.8 s
+[1/10] package tests                            ok      42.8 s
 [2/10] exact-Riemann battery (10 gates)         ok      82.0 s
 [3/10] semi-analytic battery (10 gates)         ok     143.3 s
 [4/10] legacy defect reproductions              ok       3.9 s
@@ -283,7 +289,7 @@ Full reference in [`docs/API.md`](docs/API.md) — generated from the docstrings
 
 ```
 src/IdealHydrodynamics.jl        the solver
-test/runtests.jl                 199 regression tests
+test/runtests.jl                 the regression suite
 run_all.jl                       every check in one command  (--figures to also draw)
 
 examples/                        six readable programs — start here

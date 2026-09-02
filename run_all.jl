@@ -28,7 +28,7 @@ for d in ("bench", "examples")
 end
 
 stages = Stage[
-    Stage("package tests (199)",
+    Stage("package tests",
           `$JULIA --project=$ROOT -e "using Pkg; Pkg.test()"`),
     Stage("exact-Riemann battery (10 gates)",
           `$JULIA --project=$(joinpath(ROOT,"bench")) $(joinpath(ROOT,"bench","run_benchmarks.jl"))`),

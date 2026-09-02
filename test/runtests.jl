@@ -1,5 +1,12 @@
 using IdealHydrodynamics, Test, StaticArrays, LinearAlgebra, Printf
 
+# the exact SRHD Riemann solution lives in bench/ (not a package dependency); load it for the
+# one test that needs a reference profile rather than an identity
+include(joinpath(@__DIR__, "..", "bench", "exact_riemann_ur.jl"))
+using .ExactRiemannUR
+solve_riemann_ur_for_test(L, R; Γ = 5/3) =
+    (s = solve_riemann_ur(L..., R...; Γ); ξ -> sample_riemann_ur(s, ξ)[2])
+
 const SYSTEMS = (SRHD(5/3), SRHD(4/3), W1(5/3), W1(4/3))
 
 @testset "IdealHydrodynamics" begin
@@ -182,7 +189,24 @@ end
         n, p, vv = primitives(sys, r.U)
         @test all(isfinite, p) && minimum(p) > 0 && minimum(n) > 0 && maximum(abs.(vv)) < 1
         pstar = exp(-(Γ / k) * atanh(v))
-        @test minimum(p) < pstar * 1.05          # the plateau is reached, not overshot
+        # The plateau must be resolved, not sailed past. This used to be a ONE-SIDED bound
+        # (min p < 1.05 p*), written when every scheme undershot it; characteristic
+        # reconstruction moved v=0.99/:mc from 35% below p* to 6% above, which tripped it.
+        @test minimum(p) < pstar * 1.15
+    end
+    # ...and the projection is what closed that gap: at v=0.99 it lands far nearer the exact
+    # plateau than limiting the primitive variables does.
+    let v = 0.99, g = Grid(400), pstar = exp(-(Γ / k) * atanh(v))
+        err = Dict{Symbol,Float64}()
+        for sp in (:primitive, :characteristic)
+            r = simulate(sys, g, riemann_ic(sys, g, (1.0, 1.0, -v), (1.0, 1.0, v));
+                         solver = hllc_flux, integrator = :ssprk3, limiter = :mc,
+                         limiter_space = sp, CFL = 0.3, t_final = 0.2)
+            _, p, _ = primitives(sys, r.U)
+            err[sp] = abs(minimum(p) / pstar - 1)
+        end
+        @info "double-rarefaction plateau, |min p/p* - 1|" err
+        @test err[:characteristic] < 0.5 * err[:primitive]
     end
     # and the fallback must not fire on an ordinary run
     g = Grid(400)
@@ -211,6 +235,60 @@ end
         pred = abs(1 - im*CFL*sin(θ) - CFL*(1 - cos(θ)))^r.steps
         @test abs(amp / pred - 1) < 0.02
     end
+end
+
+# ------------------------------------------------------------------------------------------
+@testset "the characteristic structure is the flux Jacobian's" begin
+    # prim_jacobian and eigenvectors are derived by hand in src/; these check the algebra rather
+    # than trusting it. A is compared against a finite-difference Jacobian assembled from
+    # cons2prim / flux / prim2cons, and R must diagonalise it with the ANALYTIC wave speeds.
+    for sys in SYSTEMS
+        worstA = 0.0; worstD = 0.0
+        for n in (0.3, 1.0), p in (0.2, 1.0, 30.0), v in (-0.8, -0.3, 0.0, 0.45, 0.9)
+            V = SVector(n, p, v); U = prim2cons(sys, V)
+            JU = zeros(3, 3); dUdV = zeros(3, 3)
+            for j in 1:3
+                h = 1e-6 * max(abs(U[j]), 1.0); e = SVector(j==1, j==2, j==3) .* h
+                JU[:, j] .= (flux(sys, U .+ e, cons2prim(sys, U .+ e)) .-
+                             flux(sys, U .- e, cons2prim(sys, U .- e))) ./ (2h)
+                hv = 1e-6 * max(abs(V[j]), 1.0); ev = SVector(j==1, j==2, j==3) .* hv
+                dUdV[:, j] .= (prim2cons(sys, V .+ ev) .- prim2cons(sys, V .- ev)) ./ (2hv)
+            end
+            A = prim_jacobian(sys, V)
+            Anum = inv(dUdV) * JU * dUdV
+            worstA = max(worstA, maximum(abs.(Array(A) .- Anum)) / max(maximum(abs.(Anum)), 1.0))
+            R, L = eigenvectors(sys, V)
+            λm, λp = wavespeeds(sys, V)
+            worstD = max(worstD, maximum(abs.(Array(L * A * R) .- diagm([v, λm, λp]))))
+            @test maximum(abs.(Array(L * R) - I)) < 1e-10
+        end
+        @info "characteristic structure" sys worstA worstD
+        @test worstA < 1e-5        # finite-difference accuracy
+        @test worstD < 1e-10
+    end
+end
+
+# ------------------------------------------------------------------------------------------
+@testset "characteristic reconstruction removes the strong-shock overshoot" begin
+    # Limiting the primitive variables lets a jump in one characteristic field leak into another.
+    # On an ultrarelativistic two-shock collision that shows up as a real TVD violation; projecting
+    # onto the characteristic fields first removes it, and improves the L1 error at the same time.
+    sys = SRHD(5/3); L = (1.0, 1.0, 0.99); R = (1.0, 1.0, -0.99)
+    ex = solve_riemann_ur_for_test(L, R)
+    over = Dict{Symbol,Float64}(); tv = Dict{Symbol,Float64}()
+    for sp in (:primitive, :characteristic)
+        g = Grid(800)
+        r = simulate(sys, g, riemann_ic(sys, g, L, R); solver = hllc_flux, integrator = :ssprk3,
+                     limiter = :mc, limiter_space = sp, CFL = 0.3, t_final = 0.20)
+        _, p, _ = primitives(sys, r.U)
+        pex = ex((g.x .- 0.5) ./ r.t)
+        over[sp] = max(maximum(p) - maximum(pex), 0.0) / (maximum(pex) - minimum(pex))
+        tv[sp] = sum(abs.(diff(p))) / sum(abs.(diff(pex)))
+    end
+    @info "strong-shock overshoot" over tv
+    @test over[:primitive] > 1e-2                     # the defect is real
+    @test over[:characteristic] < 0.05 * over[:primitive]
+    @test tv[:characteristic] < 1.02                  # essentially TVD again
 end
 
 # ------------------------------------------------------------------------------------------
