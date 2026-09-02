@@ -1,0 +1,77 @@
+# Changelog
+
+## 0.2.0 — 2026-09-02
+
+A debugging, benchmarking and packaging pass. See [`AUDIT.md`](AUDIT.md) for the measurements
+behind every line here.
+
+### The repository is now a package
+
+* `Project.toml`, `src/`, `test/` — before this, `Pkg.add(url=…)` as advertised in the README could
+  not work: there was no project file, no UUID and no `src/`.
+* 199 tests, two benchmark batteries of 10 gates each, six examples, CI.
+* The three original scripts moved to `legacy/`, fixed in place, each fix marked at the site.
+
+### Added
+
+* `SRHD` and `W1` as named systems — the second being the `W → 1` truncation the old
+  "non-relativistic" script integrates, now called what it is.
+* Closed-form primitive recovery: for `p = (Γ-1)e` the inversion is the quadratic
+  `x² - ΓT⁰⁰x + (Γ-1)(T⁰ˣ)² = 0`. **396× faster per Riemann solve than the Levenberg–Marquardt
+  route it replaces, and allocation-free**; per whole-grid inversion, 4×10⁴–1.8×10⁵×.
+* HLLC (Mignone & Bodo 2005) alongside Rusanov and HLL.
+* MUSCL reconstruction with `minmod`, `mc` and `vanleer` limiters — measured order **1.97–2.01**,
+  and 17× lower L1 on Sod at Nx = 3200.
+* SSPRK2 and SSPRK3; CFL-limited stepping clipped to land exactly on `t_final`.
+* An a-posteriori admissibility safeguard: a step that would leave the physical cone is redone at
+  first order and then at smaller `dt`, every attempt conservative. It reports `nfallback` and
+  `nreduce`, and `safeguard = false` exposes the bare scheme.
+* `periodic_grid`, whose real cells tile the period exactly — `Grid(Nx)` under a periodic wrap has
+  period `L(Nx-2)/Nx`, which depends on `Nx`.
+* Two exact Riemann solvers, one per system, each checked against conditions it was not built from.
+* `bench/semianalytic.jl`: ten semi-analytic gates — the scheme's own von Neumann factor, Lorentz
+  covariance, self-similarity, captured wave speeds, a strong-shock asymptotic, a vacuum law,
+  contact-smearing exponents, the method of characteristics, and an independently written solver in
+  different variables.
+
+### Fixed
+
+Twenty-odd defects in the original scripts; the ones that changed numbers:
+
+* the CFL was sized from **2 cells out of Nx** (a tuple-returning function broadcast, then
+  destructured), so in the Sod setup it stayed pinned at `c_s` for the whole run;
+* the reported time ran **1.55% ahead** of the time actually integrated, and every snapshot label
+  was one step stale;
+* six entries of the in-place ODE right-hand side were **never written**;
+* the wave-speed estimate was `√(ΓP/n)` — the compressible-Euler sound speed, not a characteristic
+  speed of the system being solved, and a function of a passively advected charge;
+* the four result sets were **labelled with each other's integrator**, so every published
+  Tsit5-vs-Euler comparison from that script was mirrored;
+* `1p1DIdealHydro_non_relativistic.jl` referenced names defined only in its sibling and **could not
+  run standalone**;
+* the adaptive branch had **no positivity control** and drove `e < 0`; a silent floor in the
+  inversion concealed it.
+
+`1DIdealHydro_non_relativistic.jl` is marked SUPERSEDED: it has no spatial derivative and is not a
+hydrodynamics solver.
+
+### Documentation
+
+* A README that shows the runs: real captured output from the examples, the gallery figure, the
+  verification tables, and badges.
+* [`docs/API.md`](docs/API.md) — every exported name, **generated** from the docstrings by
+  `docs/make_api.jl`, with Documenter `@ref` cross-references rewritten as GitHub anchors. CI
+  regenerates it and fails on any diff, so it cannot drift from the code.
+* [`examples/README.md`](examples/README.md), [`legacy/README.md`](legacy/README.md) and this file.
+* All 30 exported names carry docstrings (seven did not); `Base.show` for the systems and grids.
+
+### Compatibility
+
+The first-order path reproduces the patched legacy solver **digit-for-digit** — same configuration,
+same 56 steps, same L1 errors to five significant figures. `limiter = :none, integrator = :euler`
+is that scheme.
+
+## 0.1.0
+
+Initial scripts: `1DIdealHydro_non_relativistic.jl`, `1p1DIdealHydro_non_relativistic.jl`,
+`1p1DIdealHydro_relativistic.jl`, `plotting.jl`.

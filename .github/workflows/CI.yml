@@ -1,0 +1,65 @@
+name: CI
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests — julia ${{ matrix.version }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.9', '1.10', '1']
+        os: [ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v2
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+
+  benchmarks:
+    # The two batteries are the real gates: they exit non-zero if any measurement moves outside
+    # the thresholds stated in the line that prints it.  They need no plotting backend.
+    name: benchmark gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v2
+      - name: instantiate bench/
+        run: julia --project=bench -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+      - name: exact-Riemann battery
+        run: julia --project=bench bench/run_benchmarks.jl
+      - name: semi-analytic battery
+        run: julia --project=bench bench/semianalytic.jl
+      - name: legacy defect reproductions
+        run: julia --project=bench bench/legacy_defects.jl
+
+  docs:
+    # docs/API.md is generated from the docstrings; this fails if someone edited a docstring
+    # without regenerating it, so the reference cannot drift from the code.
+    name: API reference is current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v2
+      - uses: julia-actions/julia-buildpkg@v1
+      - name: regenerate docs/API.md
+        run: julia --project=. docs/make_api.jl
+      - name: it must be unchanged
+        run: git diff --exit-code -- docs/API.md

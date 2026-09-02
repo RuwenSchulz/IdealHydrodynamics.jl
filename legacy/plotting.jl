@@ -22,9 +22,12 @@ end
 function plot_results(results_sets, labels::Vector{String}; frames=50, filename="animation.gif")
     @assert length(results_sets) == length(labels)  # Ensure labels match result sets
 
-    # Downsample each dataset to fit desired number of frames
-    sampled_results = [[res_i[1:Int(floor(length(res_i)/frames)):end] for res_i in res]
-                       for res in results_sets]
+    # Downsample each dataset to fit desired number of frames.
+    # FIX 2026-09-02 (AUDIT.md P-3): `Int(floor(length/frames))` is 0 whenever a run produced
+    # fewer snapshots than `frames`, and `a[1:0:end]` throws "step cannot be zero".  With the
+    # CFL-limited loops a 200-cell run yields ~40 snapshots, so this was reachable.
+    stride(v) = max(1, Int(floor(length(v) / frames)))
+    sampled_results = [[res_i[1:stride(res_i):end] for res_i in res] for res in results_sets]
 
     # Define distinct colors for each method being plotted
     colors = [:red, :blue, :purple, :orange, :green, :black]
@@ -35,9 +38,13 @@ function plot_results(results_sets, labels::Vector{String}; frames=50, filename=
     # Build animation
     anim = @animate for i in 1:num_frames
         # Create individual subplots for each quantity
-        plt_n = plot(title="Density (n)", xlabel="x", ylabel="n", legend=:bottomleft, ylims=(0, 1))
-        plt_v = plot(title="Velocity (v)", xlabel="x", ylabel="v", legend=:bottomleft, ylims=(0, 1))
-        plt_P = plot(title="Pressure (P)", xlabel="x", ylabel="P", legend=:bottomleft, ylims=(0, 1))
+        # FIX 2026-09-02 (AUDIT.md P-4): the axes were hard-clipped to (0,1) and the curves were
+        # plotted against the CELL INDEX, not x.  Anything outside [0,1] — a star-region pressure
+        # of 0.41, a compressed density, any negative velocity — was silently cropped out of the
+        # frame rather than shown.
+        plt_n = plot(title="Density (n)", xlabel="cell", ylabel="n", legend=:bottomleft)
+        plt_v = plot(title="Velocity (v)", xlabel="cell", ylabel="v", legend=:bottomleft)
+        plt_P = plot(title="Pressure (P)", xlabel="cell", ylabel="P", legend=:bottomleft)
 
         # Loop through each result set and plot at current frame `i`
         for (results, label, color) in zip(sampled_results, labels, colors)

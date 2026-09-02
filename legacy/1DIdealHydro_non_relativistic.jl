@@ -1,3 +1,10 @@
+# SUPERSEDED 2026-09-02 — see AUDIT.md D-1.  This file does NOT solve a hydrodynamic PDE.
+# `hydro_system!` sets du = -F(u), i.e. it drops the ∂_x of ∂_t U = -∂_x F(U): there is no grid and
+# no spatial derivative anywhere in the file.  The state it integrates is PRIMITIVE (ε, v, n) while
+# the fluxes are those of the CONSERVED variables, so even read as an ODE it is not the system it
+# names, and γ = 4/3 here against 5/3 in the two 1+1D scripts.  Kept as the record of the first
+# attempt; use src/IdealHydrodynamics.jl for anything real.
+
 using DifferentialEquations
 using Plots
 
@@ -50,19 +57,19 @@ dt = 0.001  # Small time step for stability
 t_euler, u_euler = euler_solve(hydro_system!, u0, tspan, dt)
 
 p1 = plot(title="Energy Density Comparison")
-plot!(p1, sol_tsit5, vars=(0,1), label="Tsit5", linewidth=2)
+plot!(p1, sol_tsit5, idxs=(0,1), label="Tsit5", linewidth=2)
 plot!(p1, t_euler, u_euler[1,:], label="Euler", linestyle=:dash)
 xlabel!(p1, "Time")
 ylabel!(p1, "Energy Density")
 
 p2 = plot(title="Velocity Comparison")
-plot!(p2, sol_tsit5, vars=(0,2), label="Tsit5", linewidth=2)
+plot!(p2, sol_tsit5, idxs=(0,2), label="Tsit5", linewidth=2)
 plot!(p2, t_euler, u_euler[2,:], label="Euler", linestyle=:dash)
 xlabel!(p2, "Time")
 ylabel!(p2, "Velocity")
 
 p3 = plot(title="Number Density Comparison")
-plot!(p3, sol_tsit5, vars=(0,3), label="Tsit5", linewidth=2)
+plot!(p3, sol_tsit5, idxs=(0,3), label="Tsit5", linewidth=2)
 plot!(p3, t_euler, u_euler[3,:], label="Euler", linestyle=:dash)
 xlabel!(p3, "Time")
 ylabel!(p3, "Number Density")

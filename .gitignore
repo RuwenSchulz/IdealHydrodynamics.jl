@@ -1,0 +1,7 @@
+# Environments other than the package's own are resolved on demand
+Manifest.toml
+bench/Manifest.toml
+examples/Manifest.toml
+
+# The legacy scripts write an animation into the working directory
+*.gif
