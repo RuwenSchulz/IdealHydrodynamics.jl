@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+* **The two allocation tests were measuring the compiler, not the code**, and went red on Julia 1.9
+  and 1.10 while passing on 1.11+. A bare `@allocated call == 0` cannot separate the call's own
+  allocations from the boxing inserted around the measurement: written that way the same source
+  reported 0 B on 1.11+ and 32 B (Riemann solver) / 128 B (right-hand side) on 1.9 and 1.10 —
+  constant propagation folding the loop variable away on the newer compiler, nothing about this
+  package. Both testsets now call the kernel n times and once and difference, which cancels the
+  harness's own fixed cost. Measured on 1.9, 1.10 and 1.12: the Riemann solvers allocate **exactly
+  zero** bytes per call on every version, and the right-hand side allocates **the same number of
+  bytes on a 128-cell grid as on a 4096-cell one** (0 B/call from 1.11 on, 96 B/call on 1.9 and
+  1.10 — the keyword tuple at the call boundary, once per call, not once per cell), which is the
+  property the workspace actually buys.
+
 ## 0.2.1 — 2026-09-03
 
 Closes the three items 0.2.0 left undone, each measured first.
