@@ -13,9 +13,10 @@
 #
 #     λ_± = v ± k √(1-v²),        k ≡ √(Γ-1),        λ_0 = v.
 #
-# Note what that costs: max over v of λ_+ is 2k/√Γ, attained at v = k/√Γ.  That is > 1 for every
-# Γ > 4/3 — 1.2649 at the scripts' Γ = 5/3.  Dropping the Lorentz factors does not merely
-# approximate the relativistic system, it breaks its causality.
+# Note what that costs: max over v of λ_+ is √Γ = √(1+k²), attained at v = 1/√Γ.  That is > 1 for
+# every Γ > 1 — 1.1547 at Γ = 4/3, 1.2910 at the scripts' Γ = 5/3.  Dropping the Lorentz factors
+# does not merely approximate the relativistic system, it breaks its causality.
+# (Corrected 2026-11-06: this said 2k/√Γ at v = k/√Γ, i.e. "causal for Γ ≤ 4/3", which is false.)
 #
 # Rarefactions.  Along the integral curve of the λ_∓ field, dv/de = (λ_∓ - Γv)/(Γe).  With
 # θ ≡ asin v, φ ≡ atan(1/k) and φ' ≡ atan(k) these integrate in closed form to
@@ -42,8 +43,8 @@ export solve_riemann_w1, sample_riemann_w1, RiemannW1Solution, max_signal_speed_
 @inline e_of_p(p, Γ) = p / (Γ - 1)
 @inline p_of_e(e, Γ) = (Γ - 1) * e
 
-"""Largest characteristic speed the W1 system admits, `2√(Γ-1)/√Γ`. Exceeds 1 for every Γ > 4/3."""
-@inline max_signal_speed_w1(Γ) = 2 * sqrt(Γ - 1) / sqrt(Γ)
+"""Largest characteristic speed the W1 system admits, `√Γ`, at `v = 1/√Γ`. Exceeds 1 for every Γ > 1."""
+@inline max_signal_speed_w1(Γ) = sqrt(Γ)
 
 # --- rarefaction curves -----------------------------------------------------------------------
 # side = +1 : left wave  (λ_- field);  side = -1 : right wave (λ_+ field)

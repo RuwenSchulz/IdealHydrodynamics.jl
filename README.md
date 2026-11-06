@@ -39,7 +39,8 @@ below be checked against an analytic answer rather than against a finer grid.
 > [!WARNING]
 > **`W1` is not the non-relativistic limit, and it is not causal.** It is the relativistic system
 > with the Lorentz factors dropped. The truncation is **O(v²)**, its maximum characteristic speed is
-> `2√(Γ-1)/√Γ` — exactly `1` at `Γ = 4/3` and **1.2649 at `Γ = 5/3`** — and on the Sod problem it
+> `√Γ`, at `v = 1/√Γ` — above `1` for every `Γ > 1`, **1.1547 at `Γ = 4/3`** and **1.2910 at
+> `Γ = 5/3`** (corrected 2026-11-06, see AUDIT.md N-1b) — and on the Sod problem it
 > converges cleanly to its own exact star pressure of **0.41185** against the relativistic
 > **0.31587**, with its shock travelling at **1.105 c**. It is kept because it is what
 > [`legacy/1p1DIdealHydro_non_relativistic.jl`](legacy/) integrates. **Use `SRHD` for physics.**
@@ -138,15 +139,15 @@ $ julia --project=examples examples/03_srhd_vs_w1.jl
 
 Characteristic speeds
   SRHD : λ_± = (v ± c_s)/(1 ± v c_s)      max|λ| = 1 by construction
-  W1   : λ_± = v ± c_s√(1-v²)            max|λ| = 2√(Γ-1)/√Γ = 1.264911
+  W1   : λ_± = v ± c_s√(1-v²)            max|λ| = √Γ = 1.290994  (at v = 1/√Γ)
 
   Γ        W1 max|λ|     causal?
-  1.3333    1.000000     yes
-  1.4000    1.069045     NO
-  1.5000    1.154701     NO
-  1.6667    1.264911     NO
+  1.3333    1.154701     NO
+  1.4000    1.183216     NO
+  1.5000    1.224745     NO
+  1.6667    1.290994     NO
   2.0000    1.414214     NO
-  ⇒ the truncation is causal only for Γ ≤ 4/3, exactly.
+  ⇒ the truncation is acausal for every Γ > 1, Γ = 4/3 included.
 
 Sod-type problem (1,1,0) | (1,0.1,0) at Γ = 1.6667
   SRHD exact : p* = 0.31587200   v* = 0.51135833   shock at ξ = +0.906159

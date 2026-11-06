@@ -376,4 +376,8 @@ end
     @test all(isfinite, cons2prim(sys, SVector(1.0, 5.0, 1.0); check = false))
 end
 
+# ------------------------------------------------------------------------------------------
+# hydro_rhs! as an operator, the CFL machinery, the limiters, periodic_grid, simulate's contract
+include("known_answers.jl")
+
 end

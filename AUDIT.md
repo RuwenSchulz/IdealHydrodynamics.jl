@@ -40,6 +40,13 @@ relativistic 0.31587200 — 30.4% high**, and its maximum characteristic speed i
 is **1.2649 c at Γ = 5/3**. The truncation is not an approximation that degrades gracefully; it
 breaks causality, and the exact W1 Sod **shock travels at 1.105 c**.
 
+> **Correction, 2026-11-06.** The maximum characteristic speed above is wrong. The maximum of
+> `v + √(Γ-1)√(1-v²)` is `√Γ`, attained at `v = 1/√Γ`; `v = √(Γ-1)/√Γ` solves the wrong
+> stationarity condition, and the two formulas agree only at `Γ = 2`. W1 is therefore acausal for
+> **every** `Γ > 1`, `Γ = 4/3` included (1.1547 c), and the value at `Γ = 5/3` is **1.2910 c**, not
+> 1.2649. The Sod star pressure and the 1.105 c shock are unaffected. Found by the 2026-11-06 patrol
+> (F3); B8 did algebra on the same closed form and could not catch it, and now scans `v` instead.
+
 The **1-D** script contains no spatial derivative and is not a hydrodynamics solver at all.
 
 ---
@@ -72,7 +79,7 @@ Severity: **H** = produces wrong numbers or cannot run · **M** = correct but wa
 | id | sev | defect | measurement |
 |---|---|---|---|
 | **N-1** | H | The wave-speed estimate `√(ΓP/n)` is the **compressible-Euler** sound speed. The system integrated is `U = (e, (e+p)v, n)` with `p = (Γ-1)e`, whose flux Jacobian has eigenvalues `λ_± = v ± √(Γ-1)√(1-v²)` — and `n` does not enter them at all. | ratio `λ_true/c_legacy` runs **0.40 to 20** over ordinary states. The shipped IC has `n = P`, where it over-estimates by 1.58× (over-diffusive but stable). Rusanov's dissipation must satisfy `a ≥ λ²Δt/Δx`; with the legacy `a` and its fixed `dt=1e-3`, a 1e-8 broadband seed at Nx=200, n/P=1000 is **amplified 6.6×** instead of decaying, and **2.0e3×** at `dt=2e-3`. The predicted threshold `dt* = a·Δx/λ²` reproduces where the transition happens |
-| **N-1b** | H | **New.** The W→1 truncation is **acausal**. Its maximum characteristic speed is `max_v [v + √(Γ-1)√(1-v²)] = 2√(Γ-1)/√Γ`, attained at `v = √(Γ-1)/√Γ`. | **exactly 1 at Γ = 4/3**, and above 1 for every larger Γ: 1.0690 (1.4), 1.1547 (1.5), **1.2649 (5/3)**, 1.4142 (2). Not a corner case — the exact W1 solution of the **shipped Sod problem** has its shock at **1.105308 c** against the relativistic 0.906159 |
+| **N-1b** | H | **New.** The W→1 truncation is **acausal**. Its maximum characteristic speed is `max_v [v + √(Γ-1)√(1-v²)] = 2√(Γ-1)/√Γ`, attained at `v = √(Γ-1)/√Γ`. | **exactly 1 at Γ = 4/3**, and above 1 for every larger Γ: 1.0690 (1.4), 1.1547 (1.5), **1.2649 (5/3)**, 1.4142 (2). Not a corner case — the exact W1 solution of the **shipped Sod problem** has its shock at **1.105308 c** against the relativistic 0.906159. **Corrected 2026-11-06:** the maximum is `√Γ` at `v = 1/√Γ`, so W1 is acausal for every Γ > 1: **1.1547 (4/3)**, 1.1832 (1.4), 1.2247 (1.5), **1.2910 (5/3)**, 1.4142 (2). "Exactly 1 at Γ = 4/3" is false; the shock speed stands |
 | **N-4** | H | The four result sets were **labelled with each other's integrator**: `result_tsit5_*` was built with `time_updater = first_order_euler!`, `result_1Euler_*` took the `:tsit5` default. Those names are the animation legend. | every Tsit5-vs-Euler comparison this script produced was mirrored |
 | **N-5** | H | Lines 273–274 referenced `result_tsit5_rusanov_relativistic`, defined only in the sibling script. | the file **could not run standalone** — it errored unless the relativistic script had already been run into the same session |
 | **N-2** | H | Same unwritten-`du` defect as R-3. | 6 of 3Nx slots |
@@ -223,7 +230,7 @@ Sod at Γ=5/3, SRHD: `p* = 0.31587200`, `v* = 0.51135833`, waves R|C|S, speeds
 | **B5** | isolated contact | first order: HLLC 85→**59** cells; MUSCL `:mc`: **85→13**, and HLLC still lowest in L1. The `T^{μν}` sector stays uniform to **4e-16** throughout |
 | **B6** | CFL boundary, bare and safeguarded | **bare**: Euler+Rusanov fails at exactly **1.00 / 1.05**, the theoretical value; the two accuracy columns move in *opposite* directions — first order improves towards its limit (3.45e-2 → 1.75e-2, its viscosity `∝ (aΔx − λ²Δt)/2` shrinking), MUSCL degrades (7.7e-3 → 4.0e-2). **Safeguarded**: nothing fails at any CFL tried up to 2.0; it degrades instead, first intervening at CFL 1.05 (`:none`+Euler) and 1.30 (`:mc`+SSPRK3) |
 | **B7** | cost | **205–239 ns**, **0 bytes** per Riemann solve; **24 ns** (first order) / **34 ns** (MUSCL) per cell-update in situ; right-hand side allocation-free |
-| **B8** | W1 truncation and causality | ratio → **4.10** ⇒ O(v²); `max\|λ\| = 2√(Γ-1)/√Γ` — **exactly 1 at Γ=4/3**, **1.2649 at 5/3** |
+| **B8** | W1 truncation and causality | ratio → **4.10** ⇒ O(v²); `max\|λ\| = 2√(Γ-1)/√Γ` — **exactly 1 at Γ=4/3**, **1.2649 at 5/3**. **Corrected 2026-11-06:** `max\|λ\| = √Γ` — **1.1547 at Γ=4/3**, **1.2910 at 5/3**, acausal for every Γ > 1. The gate did algebra on the closed form it was meant to check; it now takes the maximum on a 2·10⁵-point `v` grid and holds it to `√Γ` within 1e-6 |
 
 ![Sod vs exact](bench/figures/sod_vs_exact.png)
 ![SRHD vs W1](bench/figures/srhd_vs_w1.png)

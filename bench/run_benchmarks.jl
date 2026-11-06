@@ -390,7 +390,7 @@ let sys = SRHD(5/3)
 end
 
 # ==========================================================================================
-hdr("B8  W1 truncation scaling, and where it stops being causal")
+hdr("B8  W1 truncation scaling, and its maximum characteristic speed")
 # ==========================================================================================
 let
     println("  (a) SRHD-vs-W1 difference as the drive velocity shrinks")
@@ -409,19 +409,26 @@ let
                 isnan(rat) ? "  -" : @sprintf("%.2f", rat))
         prev = d; last = rat
     end
+    # MEASURED on a v grid, not read off the closed form: until 2026-11-06 this gate did algebra
+    # on max_signal_speed_w1 itself, which said 2√(Γ-1)/√Γ, and so could not catch that it was wrong.
+    # Scan error ≤ max|f''| Δv²/8 = Γ^{3/2}/(Γ-1) · (1e-5)²/8 < 1e-9.
     println("\n  (b) the W1 system's maximum characteristic speed, max over v of v + √(Γ-1)√(1-v²)")
-    println("      Γ        max|λ| = 2√(Γ-1)/√Γ    causal?")
+    println("      Γ        max|λ| on a v grid    √Γ          causal?")
+    vs = range(-1.0, 1.0; length = 200_001)
+    worst = 0.0; acausal = true
     for Γ in (4/3, 1.4, 1.5, 5/3, 2.0)
-        m = max_signal_speed_w1(Γ)
-        @printf("      %.4f   %18.6f    %s\n", Γ, m, m <= 1 + 1e-12 ? "yes" : "NO")
+        m = maximum(v -> v + sqrt(Γ - 1) * sqrt(1 - v^2), vs)
+        worst = max(worst, abs(m - max_signal_speed_w1(Γ)))
+        acausal &= m > 1
+        @printf("      %.4f   %18.6f   %9.6f    %s\n", Γ, m, max_signal_speed_w1(Γ),
+                m <= 1 + 1e-12 ? "yes" : "NO")
     end
     exw = solve_riemann_w1(SOD_L..., SOD_R...; Γ = 5/3)
     @printf("\n  and it is not academic: the W1 Sod shock itself travels at %.4f c\n", exw.ξ[4])
-    println("  (the relativistic answer is 0.906159 c).  W1 is causal only for Γ ≤ 4/3, exactly.")
-    ok = 3.4 < last < 4.6 && abs(max_signal_speed_w1(4/3) - 1) < 1e-12 &&
-         max_signal_speed_w1(5/3) > 1.26
-    @printf("  gate: truncation is O(v²) and max|λ|(4/3)=1 exactly, max|λ|(5/3)>1.26   %s\n",
-            report("B8 W1 truncation", ok))
+    println("  (the relativistic answer is 0.906159 c).  W1 is acausal for every Γ > 1: max|λ| = √Γ.")
+    ok = 3.4 < last < 4.6 && worst < 1e-6 && acausal
+    @printf("  gate: truncation is O(v²), the scanned max|λ| is √Γ to %.1e (< 1e-6), > 1 for every Γ   %s\n",
+            worst, report("B8 W1 truncation", ok))
 end
 
 # ==========================================================================================

@@ -199,10 +199,11 @@ Fill the two ghost cells (columns `1` and `Nx`) in place.
 ### `simulate`
 
 ```julia
-simulate(sys, grid, U0; solver, integrator, limiter, CFL, t_final, bc, snapshot_times)
+simulate(sys, grid, U0; solver, integrator, limiter, limiter_space, CFL, t_final, bc,
+         snapshot_times, maxsteps, safeguard)
 ```
 
-Advance `U0` to `t_final` under an SSP integrator with a CFL-limited step. Returns a named tuple `(t, U, steps, nrhs, snapshots)`; `snapshots` holds `(t, U)` at the requested times.
+Advance `U0` to `t_final` under an SSP integrator with a CFL-limited step. Returns a named tuple `(t, U, steps, nrhs, snapshots, nfallback, nreduce)`; `snapshots` holds `(t, U)` at the requested times, sorted, each landed on exactly. A requested `0` is the initial state, duplicates are taken once, times past `t_final` are not reached, and a negative time is an `ArgumentError`. `nfallback` counts step retries with troubled cells dropped to first order and `nreduce` the retries at halved `dt`. `limiter_space` is `:characteristic` (default) or `:primitive`. A run that hits `maxsteps` returns early with a warning, `t < t_final`.
 
 `safeguard = false` turns off the a-posteriori admissibility retry, exposing the bare scheme — useful for measuring where the underlying method actually fails (bench B6), not for production.
 

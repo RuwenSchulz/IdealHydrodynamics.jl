@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+* **W1's maximum characteristic speed is `√Γ`, at `v = 1/√Γ`, not `2√(Γ-1)/√Γ`** (2026-11-06
+  patrol, F3). The old `v = √(Γ-1)/√Γ` solved the wrong stationarity condition; the two agree only
+  at `Γ = 2`. W1 is acausal for every `Γ > 1`, 1.1547 c at `Γ = 4/3` and 1.2910 c at `Γ = 5/3`, so
+  "causal for `Γ ≤ 4/3`" was false. Corrected in the W1 `show` method, `max_signal_speed_w1`, B8,
+  `legacy_defects.jl`, example 03 and the README, with dated corrections in AUDIT.md N-1b and B8.
+  B8 did algebra on the same closed form and could not fail; it now scans `v`. The solver's
+  `wavespeeds` was always right, so no time step changes.
+* **`simulate` no longer stops early in silence** (F12). A snapshot time of 0, a duplicate or a
+  near-duplicate made `dt ≤ 0`, and `dt <= 0 && break` returned with `t < t_final`. Now 0 is the
+  initial state, duplicates are taken once, a negative or NaN time and `CFL ≤ 0` are an
+  `ArgumentError`, a non-positive CFL step is an error, and hitting `maxsteps` warns. Runs with
+  positive, distinct snapshot times are bit-identical.
+
 * **The two allocation tests were measuring the compiler, not the code**, and went red on Julia 1.9
   and 1.10 while passing on 1.11+. A bare `@allocated call == 0` cannot separate the call's own
   allocations from the boxing inserted around the measurement: written that way the same source

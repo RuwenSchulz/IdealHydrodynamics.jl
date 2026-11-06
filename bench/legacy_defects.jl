@@ -240,16 +240,18 @@ println("""
 # ==========================================================================================
 banner("N-1b", "and the W→1 model is not merely inaccurate — it is acausal")
 # ==========================================================================================
+# Corrected 2026-11-06: this block printed 2√(Γ-1)/√Γ at v = √(Γ-1)/√Γ and "causal only for
+# Γ ≤ 4/3"; the stationarity condition gives v = 1/√Γ and the maximum √Γ (AUDIT.md N-1b).
 let
     println("  Max characteristic speed of U = (e, Γev, n):  max over v of  v + √(Γ-1)√(1-v²)")
-    println("  attained at v = √(Γ-1)/√Γ, giving 2√(Γ-1)/√Γ.\n")
+    println("  attained at v = 1/√Γ, giving √Γ.\n")
     @printf("      %-10s %-22s %s\n", "Γ", "max|λ|", "causal?")
     for Γ in (4/3, 1.4, 1.5, 5/3, 2.0)
-        m = 2*sqrt(Γ-1)/sqrt(Γ)
+        m = sqrt(Γ)
         @printf("      %-10.4f %-22.6f %s\n", Γ, m, m <= 1 + 1e-12 ? "yes" : "NO")
     end
-    println("\n  W1 is causal only for Γ ≤ 4/3, exactly.  At the scripts' Γ = 5/3 the bound is")
-    println("  1.264911 c, and this is not a corner case: the exact W1 solution of the shipped Sod")
+    println("\n  W1 is acausal for every Γ > 1, Γ = 4/3 included.  At the scripts' Γ = 5/3 the bound is")
+    println("  1.290994 c, and this is not a corner case: the exact W1 solution of the shipped Sod")
     println("  problem has its SHOCK travelling at 1.105308 c (the relativistic answer is 0.906159).")
     println("  See bench/exact_riemann_w1.jl and AUDIT.md N-1b.")
 end

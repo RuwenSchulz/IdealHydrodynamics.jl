@@ -415,9 +415,10 @@ Base.show(io::IO, g::Grid) =
           ", x ∈ [", _c(first(g.x)), ", ", _c(last(g.x)), "])")
 Base.show(io::IO, ::MIME"text/plain", s::SRHD) = print(io,
     "SRHD(Γ = ", _c(s.Γ), ")  —  U = (T⁰⁰, T⁰ˣ, J⁰),  c_s = ", _c(sound_speed(s)))
+# max over v of v + c_s√(1-v²) is √Γ, at v = 1/√Γ: above 1 for every Γ > 1 (AUDIT N-1b, corrected)
 Base.show(io::IO, ::MIME"text/plain", s::W1) = print(io,
     "W1(Γ = ", _c(s.Γ), ")  —  U = (e, (e+p)v, n), the W→1 truncation,  c_s = ",
-    _c(sound_speed(s)), ",  max|λ| = ", _c(2 * sqrt(s.Γ - 1) / sqrt(s.Γ)))
+    _c(sound_speed(s)), ",  max|λ| = ", _c(sqrt(s.Γ)))
 
 # ---------------------------------------------------------------------------------------------
 # Slope limiters (MUSCL reconstruction)
@@ -678,10 +679,16 @@ end
 const INTEGRATORS = (:euler, :ssprk2, :ssprk3)
 
 """
-    simulate(sys, grid, U0; solver, integrator, limiter, CFL, t_final, bc, snapshot_times)
+    simulate(sys, grid, U0; solver, integrator, limiter, limiter_space, CFL, t_final, bc,
+             snapshot_times, maxsteps, safeguard)
 
 Advance `U0` to `t_final` under an SSP integrator with a CFL-limited step. Returns a named tuple
-`(t, U, steps, nrhs, snapshots)`; `snapshots` holds `(t, U)` at the requested times.
+`(t, U, steps, nrhs, snapshots, nfallback, nreduce)`; `snapshots` holds `(t, U)` at the requested
+times, sorted, each landed on exactly. A requested `0` is the initial state, duplicates are taken
+once, times past `t_final` are not reached, and a negative time is an `ArgumentError`. `nfallback`
+counts step retries with troubled cells dropped to first order and `nreduce` the retries at halved
+`dt`. `limiter_space` is `:characteristic` (default) or `:primitive`. A run that hits `maxsteps`
+returns early with a warning, `t < t_final`.
 
 `safeguard = false` turns off the a-posteriori admissibility retry, exposing the bare scheme —
 useful for measuring where the underlying method actually fails (bench B6), not for production.
@@ -699,6 +706,11 @@ function simulate(sys::FluidSystem, grid::Grid, U0::AbstractMatrix;
                   snapshot_times::Vector{Float64} = Float64[], maxsteps::Int = 2_000_000,
                   safeguard::Bool = true)
     integrator in INTEGRATORS || throw(ArgumentError("integrator must be one of $INTEGRATORS"))
+    CFL > 0 || throw(ArgumentError("CFL must be > 0, got $CFL"))
+    # Unfiltered, a time of 0, a negative time or a duplicate made dt ≤ 0, and the loop returned
+    # early with t < t_final and no error (patrol 2026-11-06, F12).
+    all(>=(0), snapshot_times) ||
+        throw(ArgumentError("snapshot_times must be ≥ 0, got $(sort(snapshot_times))"))
     lim = limiter_function(limiter)
     limiter_space in (:primitive, :characteristic) ||
         throw(ArgumentError("limiter_space must be :primitive or :characteristic"))
@@ -714,7 +726,8 @@ function simulate(sys::FluidSystem, grid::Grid, U0::AbstractMatrix;
     k  = similar(U)
     t = 0.0; steps = 0; nrhs = 0
     snaps = Tuple{Float64,Matrix{Float64}}[]
-    snapq = sort(snapshot_times)
+    any(iszero, snapshot_times) && push!(snaps, (0.0, copy(U)))
+    snapq = sort(unique(filter(>(0), snapshot_times)))
     si = 1
     nfallback = 0; nreduce = 0
     Usave = similar(U)
@@ -723,8 +736,13 @@ function simulate(sys::FluidSystem, grid::Grid, U0::AbstractMatrix;
         dt = cfl_dt(sys, U, grid, CFL, t, t_final)
         if si <= length(snapq) && t + dt > snapq[si]      # land exactly on a requested snapshot
             dt = snapq[si] - t
+            if dt <= 0                     # already there: a time within an ulp of the previous one
+                push!(snaps, (t, copy(U))); si += 1
+                continue
+            end
         end
-        dt <= 0 && break
+        dt > 0 || error("simulate: step dt = $dt at t = $t; max signal speed " *
+                        "$(max_signal_speed(sys, U))")
         # ---- a-posteriori admissibility -------------------------------------------------------
         # A reconstruction whose EDGE states are admissible can still produce an inadmissible
         # UPDATE: positivity is a stricter condition on dt than linear stability. Measured — on a
@@ -784,6 +802,7 @@ function simulate(sys::FluidSystem, grid::Grid, U0::AbstractMatrix;
             push!(snaps, (t, copy(U))); si += 1
         end
     end
+    t < t_final - 1e-14 && @warn("simulate stopped at maxsteps before t_final", maxsteps, t, t_final)
     return (t = t, U = U, steps = steps, nrhs = nrhs, snapshots = snaps,
             nfallback = nfallback, nreduce = nreduce)
 end

@@ -23,14 +23,14 @@ const L = (1.0, 1.0, 0.0); const R = (1.0, 0.1, 0.0); const TEND = 0.35
 
 println("Characteristic speeds")
 @printf("  SRHD : λ_± = (v ± c_s)/(1 ± v c_s)      max|λ| = 1 by construction\n")
-@printf("  W1   : λ_± = v ± c_s√(1-v²)            max|λ| = 2√(Γ-1)/√Γ = %.6f\n",
-        2 * sqrt(Γ - 1) / sqrt(Γ))
+@printf("  W1   : λ_± = v ± c_s√(1-v²)            max|λ| = √Γ = %.6f  (at v = 1/√Γ)\n",
+        sqrt(Γ))
 println("\n  Γ        W1 max|λ|     causal?")
 for γ in (4/3, 1.4, 1.5, 5/3, 2.0)
-    m = 2 * sqrt(γ - 1) / sqrt(γ)
+    m = sqrt(γ)
     @printf("  %.4f   %9.6f     %s\n", γ, m, m <= 1 + 1e-12 ? "yes" : "NO")
 end
-println("  ⇒ the truncation is causal only for Γ ≤ 4/3, exactly.\n")
+println("  ⇒ the truncation is acausal for every Γ > 1, Γ = 4/3 included.\n")
 
 exs = solve_riemann_ur(L..., R...; Γ)
 exw = solve_riemann_w1(L..., R...; Γ)
