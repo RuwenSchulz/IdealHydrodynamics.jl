@@ -1,4 +1,4 @@
-# NOTE 2026-09-02 (AUDIT.md N-1). Despite the file name this is NOT the non-relativistic
+# NOTE 2026-09-02 (docs/AUDIT.md N-1). Despite the file name this is NOT the non-relativistic
 # (compressible Euler) system.  The conserved variables are U = (e, (e+p)v, n) with p = (Γ-1)e —
 # the relativistic system with every Lorentz factor set to one.  Its flux Jacobian has eigenvalues
 # λ_± = v ± √(Γ-1)·√(1-v²), NOT v ± √(ΓP/n), and n does not enter them at all.  Benchmarked in
@@ -27,7 +27,7 @@ end
 
 #analytic inversion
 function primitive_from_conserved(e, n, Q, gamma; strict=true)
-    # FIX 2026-09-02 (AUDIT.md N-7): this used to read `Q / max(gamma * e, 1e-12)`.  For e ≤ 0 —
+    # FIX 2026-09-02 (docs/AUDIT.md N-7): this used to read `Q / max(gamma * e, 1e-12)`.  For e ≤ 0 —
     # which is what a scheme in trouble produces — that silently returns a plausible-looking
     # velocity of order 1e12 instead of failing, so a run that has left the physical cone keeps
     # going and merely looks noisy.  With the floor gone, `strict=true` (the marching loops) says
@@ -105,7 +105,7 @@ function hll_flux(eL, nL, QL, eR, nR, QR,gamma)
     nL, PL, vL = primitive_from_conserved(eL, nL, QL,gamma; strict=false)
     nR, PR, vR = primitive_from_conserved(eR, nR, QR,gamma; strict=false)
 
-    # FIX 2026-09-02 (AUDIT.md N-1): this used to be the compressible-Euler sound speed
+    # FIX 2026-09-02 (docs/AUDIT.md N-1): this used to be the compressible-Euler sound speed
     #     cL = sqrt(gamma * PL / nL)
     # which is not a characteristic speed of the system integrated here, and which depends on the
     # PASSIVELY ADVECTED charge n.  The true eigenvalues are v ± √(Γ-1)·√(1-v²); with the old
@@ -139,7 +139,7 @@ function rusanov_flux(eL, nL, QL, eR, nR, QR,gamma)
     nR, PR, vR = primitive_from_conserved(eR, nR, QR,gamma; strict=false)
 
 
-    # FIX 2026-09-02 (AUDIT.md N-1): see hll_flux above — √(γP/n) is not this system's sound
+    # FIX 2026-09-02 (docs/AUDIT.md N-1): see hll_flux above — √(γP/n) is not this system's sound
     # speed.  Rusanov's dissipation coefficient must dominate the true |λ|, otherwise the von
     # Neumann condition becomes a ≥ λ²Δt/Δx and a fixed dt silently amplifies round-off.
     cL = sqrt(gamma - 1) * sqrt(max(1 - vL^2, 0.0))
@@ -212,7 +212,7 @@ function hydro_rhs!(du, u, p, t)
         dQ[i] = -1 / dx * (F3[i] - F3[i-1])
     end
 
-    # FIX 2026-09-02 (AUDIT.md N-2): du[1] and du[Nx] of each block were never assigned.  An
+    # FIX 2026-09-02 (docs/AUDIT.md N-2): du[1] and du[Nx] of each block were never assigned.  An
     # in-place ODE right-hand side must write every entry; `similar(u)` is not zeroed by contract.
     @inbounds for d in (de, dn, dQ)
         d[1] = d[2]; d[Nx] = d[Nx-1]
@@ -235,10 +235,10 @@ function solve_system(Nx, flux_updater;time_updater =:tsit5)
         tspan = (0.0, Tfinal)
         p = (dx, gamma, flux_updater)
         prob = ODEProblem(hydro_rhs!, u0, tspan, p)
-        # FIX 2026-09-02 (AUDIT.md N-10): twelve digits of TIME accuracy on a scheme whose spatial
+        # FIX 2026-09-02 (docs/AUDIT.md N-10): twelve digits of TIME accuracy on a scheme whose spatial
         # error is ~1e-2 here.  bench/ B2 measures forward Euler and SSPRK3 agreeing to <1%.
         #
-        # FIX 2026-09-02 (AUDIT.md N-11): this branch had NO positivity control.  Tsit5's error
+        # FIX 2026-09-02 (docs/AUDIT.md N-11): this branch had NO positivity control.  Tsit5's error
         # controller bounds the local TRUNCATION error, which says nothing about staying inside
         # the physical cone, and this initial data is a pressure ratio of 1000 into a near-vacuum.
         # It does drive e < 0 (measured: min(e) = -0.0322) — the old `max(gamma*e, 1e-12)` floor in
@@ -274,7 +274,7 @@ function solve_system(Nx, flux_updater;time_updater =:tsit5)
     times = Float64[]
     CFL = 0.4
 
-    # FIX 2026-09-02 (AUDIT.md N-6): dt was hard-wired to 0.001 with no reference to dx, so the
+    # FIX 2026-09-02 (docs/AUDIT.md N-6): dt was hard-wired to 0.001 with no reference to dx, so the
     # stability of the run depended on Nx by accident.  Size the step from the true maximum
     # signal speed instead, and clip it so the run lands exactly on Tfinal.
     while t < Tfinal - 1e-14
@@ -297,7 +297,7 @@ end
 
 Nx=50
 
-# FIX 2026-09-02 (AUDIT.md N-4): these four names used to be swapped — `result_tsit5_*` was
+# FIX 2026-09-02 (docs/AUDIT.md N-4): these four names used to be swapped — `result_tsit5_*` was
 # built with `time_updater = first_order_euler!` and `result_1Euler_*` took the `:tsit5` default.
 # The names are what the animation legend prints, so every Tsit5-vs-Euler comparison this script
 # produced was mirrored.
@@ -308,7 +308,7 @@ result_tsit5_rusanov  = solve_system(Nx, rusanov_flux)
 result_tsit5_hll      = solve_system(Nx, hll_flux)
 
 
-# FIX 2026-09-02 (AUDIT.md N-16): `match_time_series` and `plot_results` were defined BOTH here
+# FIX 2026-09-02 (docs/AUDIT.md N-16): `match_time_series` and `plot_results` were defined BOTH here
 # and in plotting.jl, and the two copies had already drifted apart (different `@assert` message,
 # different axis handling).  Use the one file.
 include("plotting.jl")
@@ -322,7 +322,7 @@ result_vector = [result_tsit5_rusanov, result_tsit5_hll_matched,
                  result_1Euler_rusanov_matched, result_1Euler_hll_matched]
 string_vector = ["tsit5 rusanov", "tsit5 hll", "1st-order Euler rusanov", "1st-order Euler hll"]
 
-# FIX 2026-09-02 (AUDIT.md N-5): the two rows below referred to `result_*_relativistic`, which is
+# FIX 2026-09-02 (docs/AUDIT.md N-5): the two rows below referred to `result_*_relativistic`, which is
 # defined in 1p1DIdealHydro_relativistic.jl and nowhere here — this script could only run if that
 # one had already been run into the same session, and errored otherwise.  Included on request.
 if @isdefined(result_tsit5_rusanov_relativistic) && @isdefined(result_1Euler_rusanov_relativistic)

@@ -6,7 +6,7 @@ using DifferentialEquations, NLsolve, Plots, LeastSquaresOptim, LsqFit,
 # Problem Setup & Constants
 # -------------------------
 
-const GAMMA = 5/3  # Adiabatic index for ideal gas   (FIX 2026-09-02, AUDIT.md R-14:
+const GAMMA = 5/3  # Adiabatic index for ideal gas   (FIX 2026-09-02, docs/AUDIT.md R-14:
                    # this was a non-`const` global, read inside every flux evaluation)
 
 # Lorentz factor: γ = 1 / sqrt(1 - v^2)
@@ -14,7 +14,7 @@ const GAMMA = 5/3  # Adiabatic index for ideal gas   (FIX 2026-09-02, AUDIT.md R
     return 1.0 ./ sqrt.(1 .- (v .^ 2))
 end
 
-# FIX 2026-09-02 (AUDIT.md R-12): these three were named `P`, `e` and `γ`. A top-level function
+# FIX 2026-09-02 (docs/AUDIT.md R-12): these three were named `P`, `e` and `γ`. A top-level function
 # name is a `const` binding, so after including this file `e = 1.0`, or `n, P, v =
 # primitive_from_conserved(...)` at the REPL, failed with "invalid assignment to constant Main.e" —
 # and those are exactly the natural variable names for pressure, energy density and the Lorentz
@@ -35,7 +35,7 @@ end
 # ------------------------------
 
 # Tμν components and current densities (relativistic expressions).
-# FIX 2026-09-02 (AUDIT.md R-11): the mutating T10_fun!/T11_fun!/J1_fun! were dead —
+# FIX 2026-09-02 (docs/AUDIT.md R-11): the mutating T10_fun!/T11_fun!/J1_fun! were dead —
 # only T00_fun!, T01_fun! and J0_fun! are used (by the least-squares inversion below).
 
 @inline function T00_fun!(result, n, P, v)
@@ -68,7 +68,7 @@ struct HydroState
     v::Vector{Float64}
 end
 
-# FIX 2026-09-02 (AUDIT.md R-11): `ConservedVars` and `FluxVars` were never constructed.
+# FIX 2026-09-02 (docs/AUDIT.md R-11): `ConservedVars` and `FluxVars` were never constructed.
 
 
 # ---------------------------
@@ -95,7 +95,7 @@ end
 """
     primitive_from_conserved(Q1, Q2, Q3) -> (n, P, v)
 
-FIX 2026-09-02 (AUDIT.md R-4). This used to pose a 3N-dimensional least-squares problem with a
+FIX 2026-09-02 (docs/AUDIT.md R-4). This used to pose a 3N-dimensional least-squares problem with a
 fixed initial guess and call `LevenbergMarquardt` — twice per interface per stage, at **81 300 ns
 and 430 752 bytes per Riemann solve**, and as a local minimiser of ‖residual‖² with no positivity
 or |v|<1 constraint. For P = (Γ-1)e the inversion is CLOSED FORM. Writing x ≡ T⁰⁰ + P and using
@@ -116,7 +116,7 @@ with the physical (larger) root. Broadcast, so it takes scalars or vectors exact
     return n, P, v
 end
 
-"""The original Levenberg–Marquardt inversion, kept for the record. See AUDIT.md R-4."""
+"""The original Levenberg–Marquardt inversion, kept for the record. See docs/AUDIT.md R-4."""
 function primitive_from_conserved_lsq(Q1, Q2, Q3)
     local_Nx = length(Q1)
 
@@ -199,7 +199,7 @@ function hydro_rhs!(du, u, p, t)
 
     F1, F2, F3 = zeros(Nx-1), zeros(Nx-1), zeros(Nx-1)
 
-    # FIX 2026-09-02 (AUDIT.md R-13): these three slices used to COPY on every evaluation.
+    # FIX 2026-09-02 (docs/AUDIT.md R-13): these three slices used to COPY on every evaluation.
     Q1 = @view u[1:Nx]
     Q2 = @view u[Nx+1:2Nx]
     Q3 = @view u[2Nx+1:3Nx]
@@ -214,7 +214,7 @@ function hydro_rhs!(du, u, p, t)
         du[2Nx + i]  = -1 / dx * (F3[i] - F3[i-1])
     end
 
-    # FIX 2026-09-02 (AUDIT.md R-3): the loop above leaves du[1], du[Nx], du[Nx+1], du[2Nx],
+    # FIX 2026-09-02 (docs/AUDIT.md R-3): the loop above leaves du[1], du[Nx], du[Nx+1], du[2Nx],
     # du[2Nx+1] and du[3Nx] unwritten.  An in-place ODE right-hand side must assign every entry —
     # OrdinaryDiffEq hands over `similar(u)`, whose contents are undefined.  Zero-gradient
     # (outflow) edges, which is what a shock tube wants.
@@ -236,12 +236,12 @@ function solve_system_Tsit5(Nx)
 
     u0 = vcat(Q1, Q2, Q3)
     prob = ODEProblem(hydro_rhs!, u0, (0.0, t_final), (dx, Nx))
-    # FIX 2026-09-02 (AUDIT.md R-10): reltol=abstol=1e-12 asked the time integrator for twelve
+    # FIX 2026-09-02 (docs/AUDIT.md R-10): reltol=abstol=1e-12 asked the time integrator for twelve
     # digits from a scheme whose SPATIAL error is ~1e-2 at these resolutions (bench/ B2 shows
     # forward Euler, SSPRK2 and SSPRK3 agreeing to <1% because the spatial term dominates).
     sol = solve(prob, Tsit5(); reltol=1e-8, abstol=1e-8)
 
-    # FIX 2026-09-02 (AUDIT.md R-13): these were `[], [], []`, i.e. Vector{Any}.
+    # FIX 2026-09-02 (docs/AUDIT.md R-13): these were `[], [], []`, i.e. Vector{Any}.
     u1 = Vector{Vector{Float64}}(); u2 = Vector{Vector{Float64}}(); u3 = Vector{Vector{Float64}}()
 
     for u in sol.u
@@ -258,7 +258,7 @@ end
 # --------------------------
 
 function sound_speed_squared(e, Pval)
-    # FIX 2026-09-02 (AUDIT.md R-9): this used to finite-difference an ANALYTIC linear EoS,
+    # FIX 2026-09-02 (docs/AUDIT.md R-9): this used to finite-difference an ANALYTIC linear EoS,
     #     δe = 1e-6 .* e ; dPde = (p_of_e.(e .+ δe) .- Pval) ./ δe
     # which divides by zero wherever e = 0 and adds round-off for no gain. For P = (Γ-1)e the
     # sound speed is a constant, c_s² = (∂p/∂e)_s = Γ-1.  Same number, total function.
@@ -274,7 +274,7 @@ end
 function compute_dt(Q1, Q2, Q3, dx, CFL, t = 0.0, t_final = Inf)
     n, P, v = primitive_from_conserved(Q1, Q2, Q3)
     cs = sqrt.(sound_speed_squared.(e_of_p(P), P))
-    # FIX 2026-09-02 (AUDIT.md R-2). This used to read
+    # FIX 2026-09-02 (docs/AUDIT.md R-2). This used to read
     #     λ_plus, λ_minus = relativistic_wave_speeds.(v, cs)
     # but `relativistic_wave_speeds` returns a TUPLE, so the broadcast gives a Vector of tuples
     # and destructuring it binds λ_plus to CELL 1's tuple and λ_minus to CELL 2's — the step was
@@ -285,7 +285,7 @@ function compute_dt(Q1, Q2, Q3, dx, CFL, t = 0.0, t_final = Inf)
     return min(CFL * dx / Smax, t_final - t)
 end
 
-# FIX 2026-09-02 (AUDIT.md R-7): renamed with a `!` — it overwrites its caller's arrays.
+# FIX 2026-09-02 (docs/AUDIT.md R-7): renamed with a `!` — it overwrites its caller's arrays.
 function first_order_euler_time_step!(Q1,Q2,Q3, dx, dt)
     Nx = length(Q1)
 
@@ -319,7 +319,7 @@ function solve_system_euler(Nx)
 
     CFL = 0.2
     t = 0.0
-    # FIX 2026-09-02 (AUDIT.md R-5): the loop used to step with dt_old, record `t` from BEFORE
+    # FIX 2026-09-02 (docs/AUDIT.md R-5): the loop used to step with dt_old, record `t` from BEFORE
     # that step, then advance the clock by the dt computed for the NEXT step — so the reported
     # final time was 0.200042 while only 0.196959 had been integrated (1.55%), and every snapshot
     # carried the timestamp of the step before it.  `match_time_series` then lines up snapshots
@@ -329,7 +329,7 @@ function solve_system_euler(Nx)
         dt > 0 || break
         Q1, Q2, Q3 = first_order_euler_time_step!(Q1, Q2, Q3, dx, dt)
         t += dt
-        # FIX (AUDIT.md R-6): one inversion per snapshot instead of three identical ones.
+        # FIX (docs/AUDIT.md R-6): one inversion per snapshot instead of three identical ones.
         nn, PP, vv = primitive_from_conserved(Q1, Q2, Q3)
         push!(result[1], t); push!(result[2], nn); push!(result[3], PP); push!(result[4], vv)
     end

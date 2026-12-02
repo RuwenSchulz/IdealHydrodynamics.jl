@@ -1,11 +1,11 @@
 #!/usr/bin/env julia
-# bench_simulate.jl — `simulate` end to end, the anatomy of one step, and the cost of the safeguard.
+# Times `simulate` end to end, the parts of one step, and the cost of the safeguard.
 #
 #   julia --project=Julia/IdealHydrodynamics.jl Julia/IdealHydrodynamics.jl/bench/bench_simulate.jl
 #
-# run_benchmarks.jl B7 times one configuration (HLL, :ssprk2, CFL 0.3) at one size (Nx = 1000). The
-# calls the package's own scripts make are wider than that, so this times each of them at Nx = 400
-# (examples 01, tests) and Nx = 3200 (bench B1), on the SRHD Sod tube to t = 0.35:
+# run_benchmarks.jl B7 times one configuration (HLL, :ssprk2, CFL 0.3) at one size (Nx = 1000).
+# The package's own scripts call `simulate` in more ways, so S1 times each of them at Nx = 400
+# (example 01, tests) and Nx = 3200 (bench B1), on the SRHD Sod tube to t = 0.35.
 #
 #   default     simulate(sys, g, U0; t_final)  →  HLL, :ssprk2, mc in characteristic variables, CFL 0.4
 #   quickstart  examples/01                    →  HLLC, :ssprk2, mc/char, CFL 0.4
@@ -14,16 +14,15 @@
 #   mc/prim     limiter_space = :primitive     →  HLLC, :ssprk2, mc/prim, CFL 0.3
 #   1st order   limiter = :none                →  HLLC, :ssprk2, CFL 0.3
 #
-# Then the anatomy of one :ssprk2 step at Nx = 3200 (what fraction is the right-hand side, the CFL
-# scan, the admissibility scan, the stage updates), and the a-posteriori safeguard on example 06's
-# symmetric double rarefaction, in the settings where it fires (example 06's own does not, see S3).
+# S2 splits one :ssprk2 step at Nx = 3200 into the right-hand side, the CFL scan, the
+# admissibility scan and the stage updates. S3 prices the a-posteriori safeguard on the symmetric
+# double rarefaction of example 06, in the settings where it fires.
 #
-# Physics gates (exit 1 on a failure):
-#   * every run conserves: Σ U dx changes by exactly t·(F(U_L) − F(U_R)), the boundary fluxes of the
-#     untouched end states, to 1e-12 relative (this includes every safeguard retry);
-#   * Sod: L1(p) against the exact solution falls ≥ 3× from Nx = 400 to 3200 in every configuration;
-#   * mid-run, every cell is admissible and the largest signal speed is subluminal;
-#   * double rarefaction: the safeguarded run stays positive, min p > 0, in every setting.
+# The script exits 1 if a physics gate fails. In every run, safeguard retries included, Σ U dx
+# changes by t·(F(U_L) − F(U_R)), the boundary fluxes of the untouched end states, to 1e-12
+# relative. On Sod the L1(p) error against the exact solution falls at least 3× from Nx = 400 to
+# 3200 in every configuration. Mid-run every cell is admissible and the largest signal speed is
+# below 1. On the double rarefaction the safeguarded run keeps min p > 0 in every setting.
 
 using IdealHydrodynamics, StaticArrays, Printf, LinearAlgebra
 include(joinpath(@__DIR__, "timing.jl"))
@@ -56,7 +55,7 @@ function balance_residual(sys, g, U0, U, t, L, R)
     for k in 1:3
         lhs = g.dx * (sum(@view U[k, 2:g.Nx-1]) - sum(@view U0[k, 2:g.Nx-1]))
         rhs = t * (FL[k] - FR[k])
-        # Σ|U₀| alone is zero for T^{0x} on a tube at rest, so the boundary transfer joins the scale.
+        # Σ|U₀| is zero for T^{0x} on a tube at rest, so the scale includes the boundary transfer.
         scale = g.dx * sum(abs, @view U0[k, 2:g.Nx-1]) + t * abs(FL[k] - FR[k])
         worst = max(worst, abs(lhs - rhs) / scale)
     end
@@ -140,9 +139,9 @@ function section_anatomy()
 end
 
 # ------------------------------------------------------------------------------------------------
-# Example 06's own setting (characteristic mc, :ssprk3, CFL 0.3) never fires the safeguard, up to
-# v = 0.999 (measured 2026-11-06, 0 fallbacks and 0 dt cuts). It fires at the package's default
-# CFL 0.4 and with primitive-variable limiting, so those are the rows that price it.
+# In example 06's own setting (characteristic mc, :ssprk3, CFL 0.3) the safeguard does not fire up
+# to v = 0.999, with 0 fallbacks and 0 dt cuts. It fires at the default CFL 0.4 and with limiting
+# in primitive variables, so those rows price it.
 const SAFEGUARD_RUNS = (
     ("ex06 setting", 0.99,  (limiter_space = :characteristic, CFL = 0.3)),
     ("mc/char 0.4",  0.99,  (limiter_space = :characteristic, CFL = 0.4)),

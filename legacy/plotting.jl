@@ -23,7 +23,7 @@ function plot_results(results_sets, labels::Vector{String}; frames=50, filename=
     @assert length(results_sets) == length(labels)  # Ensure labels match result sets
 
     # Downsample each dataset to fit desired number of frames.
-    # FIX 2026-09-02 (AUDIT.md P-3): `Int(floor(length/frames))` is 0 whenever a run produced
+    # FIX 2026-09-02 (docs/AUDIT.md P-3): `Int(floor(length/frames))` is 0 whenever a run produced
     # fewer snapshots than `frames`, and `a[1:0:end]` throws "step cannot be zero".  With the
     # CFL-limited loops a 200-cell run yields ~40 snapshots, so this was reachable.
     stride(v) = max(1, Int(floor(length(v) / frames)))
@@ -38,7 +38,7 @@ function plot_results(results_sets, labels::Vector{String}; frames=50, filename=
     # Build animation
     anim = @animate for i in 1:num_frames
         # Create individual subplots for each quantity
-        # FIX 2026-09-02 (AUDIT.md P-4): the axes were hard-clipped to (0,1) and the curves were
+        # FIX 2026-09-02 (docs/AUDIT.md P-4): the axes were hard-clipped to (0,1) and the curves were
         # plotted against the CELL INDEX, not x.  Anything outside [0,1] — a star-region pressure
         # of 0.41, a compressed density, any negative velocity — was silently cropped out of the
         # frame rather than shown.

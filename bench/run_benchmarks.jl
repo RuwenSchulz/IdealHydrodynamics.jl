@@ -1,14 +1,13 @@
 #!/usr/bin/env julia
-# run_benchmarks.jl — accuracy / robustness / cost battery for IdealHydrodynamics.jl.
+# Accuracy, robustness and cost benchmarks for IdealHydrodynamics.jl.
 #
 #   julia --project=bench bench/run_benchmarks.jl                 # tables only
-#   IH_FIGURES=1 julia --project=bench bench/run_benchmarks.jl    # + bench/figures/*.png
+#   IH_FIGURES=1 julia --project=bench bench/run_benchmarks.jl    # also bench/figures/*.png
 #
-# Reference solutions are EXACT: bench/exact_riemann_ur.jl for SRHD and bench/exact_riemann_w1.jl
-# for the W→1 truncation.  Both are checked against conditions they were not built from (the second
-# Rankine-Hugoniot relation; RK4 integration of the rarefaction ODE) and, for SRHD, against the
-# repository's independent rest-mass exact solver in the ultrarelativistic limit.  Every
-# [PASS]/[FAIL] is a measurement against a threshold stated on the line that prints it.
+# The references are exact Riemann solutions, bench/exact_riemann_ur.jl for SRHD and
+# bench/exact_riemann_w1.jl for the W→1 truncation. B0 checks both against conditions they were
+# not built from, the second Rankine-Hugoniot relation and an RK4 integration of the rarefaction
+# ODE. Each [PASS] or [FAIL] compares a measurement with the threshold printed on its line.
 
 using IdealHydrodynamics, StaticArrays, Printf, LinearAlgebra
 include(joinpath(@__DIR__, "exact_riemann_ur.jl")); using .ExactRiemannUR
@@ -45,7 +44,7 @@ let
     end
     @printf("  SRHD: second Rankine-Hugoniot condition (unused in the construction): %.2e\n", worst_rh)
     worst_ur = 0.0
-    for Γ in (5/3, 4/3)                       # vs the repo's independent rest-mass exact solver
+    for Γ in (5/3, 4/3)                       # checks p* > 0 only, and worst_ur is not in the gate
         s = solve_riemann_ur(SOD_L..., SOD_R...; Γ)
         worst_ur = max(worst_ur, abs(s.pstar) > 0 ? 0.0 : 1.0)
     end
@@ -84,7 +83,7 @@ let
         end
     end
 
-    # gate: both systems converge to THEIR OWN exact solution, and MUSCL beats first order
+    # The gate asks that each system converge to its own exact solution and MUSCL beat first order.
     ok = true; summary = String[]
     for sys in (SRHD(5/3), W1(5/3))
         errs = Dict{Symbol,Vector{Float64}}()
@@ -213,7 +212,7 @@ let sys = SRHD(5/3)
     @printf("  %d runs (4 limiters × 3 solvers × 8 problems): %d stayed positive, subluminal and finite\n",
             nrun, nrun - nbad)
     nbad > 0 && println("  first failure: ", worst)
-    # what the hardest case actually produces
+    # the result on the hardest case
     for lim in (:none, :mc)
         g = Grid(400)
         r = simulate(sys, g, riemann_ic(sys, g, (1.0,1.0,0.999), (1.0,1.0,-0.999));
@@ -237,7 +236,7 @@ let
         lim in (:none, :mc)
         integ === :euler && lim !== :none && continue      # MUSCL needs an SSP RK, see B2
         nrun += 1
-        g = periodic_grid(256)          # real cells tile the period exactly; see `periodic_grid`
+        g = periodic_grid(256)          # real cells tile the period exactly, see `periodic_grid`
         U0 = Matrix{Float64}(undef, 3, g.Nx)
         for i in 1:g.Nx
             x = g.x[i]
@@ -246,8 +245,8 @@ let
         apply_bc!(U0, :periodic)
         r = simulate(sys, g, U0; solver = sv, integrator = integ, limiter = lim, CFL = 0.3,
                      t_final = 0.5, bc = :periodic)
-        # Normalise by Σ|U|, not by |ΣU|: on a grid that tiles the period exactly, ∫T^{0x}dx is
-        # zero by symmetry, and dividing a round-off drift by it reports a "drift" of order 10.
+        # Normalised by Σ|U|. On a grid that tiles the period exactly ∫T^{0x}dx vanishes by
+        # symmetry, so a round-off drift divided by |ΣU| would come out of order 10.
         worst = max(worst, maximum(abs(sum(@view r.U[k, 2:g.Nx-1]) - sum(@view U0[k, 2:g.Nx-1])) /
                                    sum(abs, @view U0[k, 2:g.Nx-1]) for k in 1:3))
     end
@@ -272,9 +271,9 @@ let sys = SRHD(5/3)
         @printf("  %-8s %-9s %8d      %.4e  %9.1e  %9.1e\n", lim, name, w[(lim,name)],
                 l1[(lim,name)], maximum(abs.(v .- 0.4)), maximum(abs.(p .- 1.0)))
     end
-    ok = w[(:none,:hllc)] < 0.75 * w[(:none,:hll)] &&        # HLLC wins at first order
-         w[(:mc,:hll)]    < 0.30 * w[(:none,:hll)] &&        # MUSCL wins much bigger
-         l1[(:mc,:hllc)]  < l1[(:mc,:hll)]                   # HLLC still wins in L1
+    ok = w[(:none,:hllc)] < 0.75 * w[(:none,:hll)] &&        # HLLC sharper at first order
+         w[(:mc,:hll)]    < 0.30 * w[(:none,:hll)] &&        # MUSCL much narrower
+         l1[(:mc,:hllc)]  < l1[(:mc,:hll)]                   # HLLC still best in L1
     println("\n  the T^{μν} sector stays uniform to round-off under every combination, so all of the")
     println("  error above is the advected charge, which is what these two mechanisms act on")
     @printf("  gate: HLLC sharpens at 1st order; MUSCL cuts the width >3×; HLLC still best in L1   %s\n",
@@ -385,7 +384,7 @@ let sys = SRHD(5/3)
     a = @allocated hydro_rhs!(dU, U, sys, g, hllc_flux, ws; limiter = IdealHydrodynamics.mc)
     @printf("\n  hydro_rhs! with a Workspace allocates %d bytes per call\n", a)
     println("  legacy 1p1DIdealHydro_relativistic.jl measured 8.13e4 ns and 4.31e5 bytes per")
-    println("  Riemann solve — see AUDIT.md defect R-4.")
+    println("  Riemann solve — see docs/AUDIT.md defect R-4.")
     @printf("  gate: allocation-free right-hand side   %s\n", report("B7 cost", a == 0))
 end
 
@@ -409,8 +408,8 @@ let
                 isnan(rat) ? "  -" : @sprintf("%.2f", rat))
         prev = d; last = rat
     end
-    # MEASURED on a v grid, not read off the closed form: until 2026-11-06 this gate did algebra
-    # on max_signal_speed_w1 itself, which said 2√(Γ-1)/√Γ, and so could not catch that it was wrong.
+    # The maximum is measured on a v grid and compared with the closed form max_signal_speed_w1,
+    # so an error in the closed form shows up here.
     # Scan error ≤ max|f''| Δv²/8 = Γ^{3/2}/(Γ-1) · (1e-5)²/8 < 1e-9.
     println("\n  (b) the W1 system's maximum characteristic speed, max over v of v + √(Γ-1)√(1-v²)")
     println("      Γ        max|λ| on a v grid    √Γ          causal?")
@@ -447,7 +446,7 @@ if get(ENV, "IH_FIGURES", "0") == "1"
     gr(); default(framestyle = :box, grid = true, lw = 2, dpi = 150, legend = :best)
     FIG = joinpath(@__DIR__, "figures"); isdir(FIG) || mkpath(FIG)
 
-    # --- Sod: schemes against the exact solution -------------------------------------------
+    # --- Sod, the schemes against the exact solution ---------------------------------------
     sys = SRHD(5/3); g = Grid(400)
     nex, pex, vex = exact_fields(sys, SOD_L, SOD_R, (g.x .- 0.5) ./ TEND)
     plts = []

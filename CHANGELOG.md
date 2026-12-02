@@ -2,11 +2,50 @@
 
 ## Unreleased
 
+### 2026-12-02, cleaner code, faster default, new documentation
+
+* **The default scheme is about 1.2 times faster**, the first-order scheme and primitive limiting
+  about 1.05 to 1.1 times (Sod, Nx = 400 and 3200, old and new code timed alternately in one
+  process). The admissibility check after a step now also gives the signal speed for the next step,
+  so the grid is scanned once instead of twice. `c_s` is stored in `SRHD` and `W1` instead of being
+  recomputed in every call of `wavespeeds`. `eigenvectors` inverts its matrix in closed form, using
+  its first column `(1, 0, 0)`. `simulate` calls its time loop through a function barrier, so the
+  loop is compiled for the limiter. Threads were tried and dropped, they were slower on a shared
+  machine.
+* **Results.** The first-order scheme and limiting in primitive variables give the same bits as
+  before, checked on about 1200 runs and right-hand sides. With limiting in characteristic
+  variables the 3×3 products are now written out. StaticArrays computes them with `muladd`, and
+  whether the compiler fuses that into an FMA depended on the inlining. The right-hand side moves by
+  at most one unit in the last place, a run with SSPRK2 or SSPRK3 by at most 1.3e-12 relative, and no
+  run takes a different number of steps. Runs with a limiter and forward Euler, which are unstable,
+  move by up to 5e-5.
+* `cons2prim`, `cell_admissible` and `max_signal_speed` share one recovery routine, so they agree by
+  construction. `riemann_ic` accepts integer states and `snapshot_times` any real vector. The error
+  after 60 failed attempts names the first failed cell.
+* `LinearAlgebra` and `Printf` are no longer dependencies of the package, only of the tests. The
+  author entry carries no e-mail address.
+* **Julia 1.10 or newer.** On the GitHub runners Julia 1.9.4 no longer starts. `setup-julia` runs
+  `julia --version` after installing it, and that call exits with code 1, so the CI job for 1.9 was
+  red before any test ran. CI now tests 1.10 and the newest release. The tests still pass on 1.9
+  locally.
+* README, examples and figures rewritten. New pages `docs/method.md`, `docs/validation.md` and
+  `docs/NOTES.md`, a diagram of the time step and an animation. `AUDIT.md` moved to `docs/`. The
+  figures use one style (`examples/plot_style.jl`) with colours that can be told apart with a
+  red-green colour deficiency. The comments of `test/` and `bench/` were rewritten. Their code parses
+  to the same expressions as before.
+* Found while rewriting the examples. The output of example 06 shown in the old README was older
+  than characteristic limiting. With the current default the safeguard acts only a few times, and
+  without it the run stops at `v = 0.95`. Close to vacuum the default scheme does not converge to the
+  plateau, see `docs/NOTES.md`. Three comments in `bench/` described checks the code does not make.
+  They now describe the code, and `docs/NOTES.md` lists them.
+
+### 2026-11-06
+
 * **W1's maximum characteristic speed is `√Γ`, at `v = 1/√Γ`, not `2√(Γ-1)/√Γ`** (2026-11-06
   patrol, F3). The old `v = √(Γ-1)/√Γ` solved the wrong stationarity condition; the two agree only
   at `Γ = 2`. W1 is acausal for every `Γ > 1`, 1.1547 c at `Γ = 4/3` and 1.2910 c at `Γ = 5/3`, so
   "causal for `Γ ≤ 4/3`" was false. Corrected in the W1 `show` method, `max_signal_speed_w1`, B8,
-  `legacy_defects.jl`, example 03 and the README, with dated corrections in AUDIT.md N-1b and B8.
+  `legacy_defects.jl`, example 03 and the README, with dated corrections in docs/AUDIT.md N-1b and B8.
   B8 did algebra on the same closed form and could not fail; it now scans `v`. The solver's
   `wavespeeds` was always right, so no time step changes.
 * **`simulate` no longer stops early in silence** (F12). A snapshot time of 0, a duplicate or a
@@ -46,7 +85,7 @@ Closes the three items 0.2.0 left undone, each measured first.
 
 ## 0.2.0 — 2026-09-02
 
-A debugging, benchmarking and packaging pass. See [`AUDIT.md`](AUDIT.md) for the measurements
+A debugging, benchmarking and packaging pass. See [`docs/AUDIT.md`](docs/AUDIT.md) for the measurements
 behind every line here.
 
 ### The repository is now a package

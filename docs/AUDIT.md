@@ -15,7 +15,7 @@ julia --project=bench  bench/legacy_defects.jl         # the defect reproduction
 julia run_all.jl --figures                             # ...and the six examples, and the figures
 ```
 
-The three original scripts now live in [`legacy/`](legacy/), fixed in place; the file paths cited
+The three original scripts now live in [`legacy/`](../legacy/), fixed in place; the file paths cited
 below are as they were at commit `88eb473`.
 
 ---
@@ -232,8 +232,8 @@ Sod at Γ=5/3, SRHD: `p* = 0.31587200`, `v* = 0.51135833`, waves R|C|S, speeds
 | **B7** | cost | **205–239 ns**, **0 bytes** per Riemann solve; **24 ns** (first order) / **34 ns** (MUSCL) per cell-update in situ; right-hand side allocation-free |
 | **B8** | W1 truncation and causality | ratio → **4.10** ⇒ O(v²); `max\|λ\| = 2√(Γ-1)/√Γ` — **exactly 1 at Γ=4/3**, **1.2649 at 5/3**. **Corrected 2026-11-06:** `max\|λ\| = √Γ` — **1.1547 at Γ=4/3**, **1.2910 at 5/3**, acausal for every Γ > 1. The gate did algebra on the closed form it was meant to check; it now takes the maximum on a 2·10⁵-point `v` grid and holds it to `√Γ` within 1e-6 |
 
-![Sod vs exact](bench/figures/sod_vs_exact.png)
-![SRHD vs W1](bench/figures/srhd_vs_w1.png)
+![Sod vs exact](../bench/figures/sod_vs_exact.png)
+![SRHD vs W1](../bench/figures/srhd_vs_w1.png)
 
 ---
 
@@ -258,8 +258,8 @@ solver runs.
 | **SA9** | an **independently written** Γ-law solver in the standard rest-mass variables `(D, m, E)` with bisection primitive recovery — different state vector, different EoS, different inversion. It carries the rest mass in `T^{μν}` and ours does not, so the two must differ by exactly that, and the gap must close **linearly** in ρ/p | L1 gap 1.58e-2 → 8.15e-3 → 4.14e-3 → 2.08e-3 as ρ/p halves: ratios **1.941, 1.970, 1.985 → 2** |
 | **SA10** | the **method of characteristics** — in a simple wave `J₋` is uniform, every element rides a straight characteristic `x = x₀ + λ₊(x₀)t`, and the reference follows by inverting that map. Independent of any grid. Shock formation predicted at `t_s = -1/min λ₊'` | `t_s = 0.864935` predicted; benchmarked at 0.6 t_s. Order **0.986** (`:none`) and **2.002** (`:mc`) — measured against the PDE, not against a finer grid |
 
-![Semi-analytic overview](bench/figures/sa_overview.png)
-![Simple wave vs characteristics](bench/figures/sa_simplewave.png)
+![Semi-analytic overview](../bench/figures/sa_overview.png)
+![Simple wave vs characteristics](../bench/figures/sa_simplewave.png)
 
 ---
 
@@ -282,7 +282,7 @@ legacy/         the original scripts, fixed   run_all.jl  every check, one comma
 
 `bench/` and `examples/` are deliberately different things. `bench/` scripts assert thresholds and
 exit non-zero, and CI runs them. `examples/` scripts are meant to be read, and each one prints its
-own numbers; see [`examples/README.md`](examples/README.md).
+own numbers; see [`examples/README.md`](../examples/README.md).
 
 ## The three items that were left undone — now closed (2026-09-03)
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env julia
-# semianalytic.jl — semi-analytic benchmarks and cross-checks for IdealHydrodynamics.jl.
+# Semi-analytic benchmarks and cross-checks for IdealHydrodynamics.jl.
 #
 #   julia --project=bench bench/semianalytic.jl
-#   IH_FIGURES=1 julia --project=bench bench/semianalytic.jl     # + bench/figures/sa_*.png
+#   IH_FIGURES=1 julia --project=bench bench/semianalytic.jl     # also bench/figures/sa_*.png
 #
-# `run_benchmarks.jl` measures the solver against the EXACT Riemann solutions.  This file measures
-# it against references of a different kind — closed-form asymptotics, symmetry identities, the
-# scheme's own von Neumann factor, the method of characteristics, and an independently written
-# solver in different variables.  Each check predicts a number BEFORE the solver is run.
+# run_benchmarks.jl compares the solver with exact Riemann solutions. This file compares it with
+# references of other kinds, namely closed-form asymptotics, symmetry identities, the scheme's own
+# von Neumann factor, the method of characteristics, and a separately written solver in other
+# variables. Each check predicts its number before the solver runs.
 
 using IdealHydrodynamics, StaticArrays, Printf, LinearAlgebra
 include(joinpath(@__DIR__, "exact_riemann_ur.jl")); using .ExactRiemannUR
@@ -26,11 +26,11 @@ const FIGS = Dict{String,Any}()
 # ==========================================================================================
 hdr("SA1  Acoustic damping against the scheme's own von Neumann factor")
 # ==========================================================================================
-# A small-amplitude right-going sound wave.  For the linearised problem the mode obeys the SCALAR
+# A small-amplitude right-going sound wave. In the linearised problem the mode obeys the scalar
 # amplification factor of the Rusanov scheme,
-#     g(θ) = 1 - i ν_λ sin θ - ν_a (1 - cos θ),      ν_λ = λΔt/Δx,  ν_a = aΔt/Δx,
-# and on a background at rest the Rusanov coefficient a equals the signal speed c_s, so ν_a = ν_λ =
-# CFL.  After N steps the amplitude must be |g|^N.  Nothing here is fitted: N comes from the run.
+#     g(θ) = 1 - i ν_λ sin θ - ν_a (1 - cos θ),      ν_λ = λΔt/Δx,  ν_a = aΔt/Δx.
+# On a background at rest the Rusanov coefficient a equals the signal speed c_s, so
+# ν_a = ν_λ = CFL. After N steps the amplitude is |g|^N, with N the step count of the run.
 let sys = SRHD(5/3)
     function acoustic_ic(g, A, kmode)
         U = Matrix{Float64}(undef, 3, g.Nx); p0 = 1.0; w = Γ * p0 / (Γ - 1)
@@ -67,8 +67,8 @@ end
 # ==========================================================================================
 hdr("SA2  Lorentz covariance — an identity SRHD must satisfy and W1 cannot")
 # ==========================================================================================
-# Boost the initial data by β.  p and n are scalars, velocities compose, and every self-similar
-# wave speed composes: ξ' = (ξ+β)/(1+ξβ).  The solution must transform, not change.
+# Boost the initial data by β. p and n are scalars, and the velocities and every self-similar wave
+# speed compose as ξ' = (ξ+β)/(1+ξβ). The boosted solution must be the transformed one.
 let
     base = solve_riemann_ur(1.0, 1.0, 0.0, 0.125, 0.1, 0.0; Γ)
     println("  (a) the SRHD EXACT solver")
@@ -95,7 +95,7 @@ let
         _, p, _ = primitives(sys, r.U)
         ex = solve_riemann_ur(1.0, 1.0, vL, 0.125, 0.1, vL; Γ)
         _, pex, _ = sample_riemann_ur(ex, (g.x .- 0.5) ./ r.t)
-        # restrict to the part of the domain the waves have reached, so the comparison is fair
+        # L1 error over the whole grid, relative to the mean |p|
         e = l1(p, pex) / (sum(abs.(pex)) / length(pex))
         β == 0.0 && (e0ref = e)
         worst_num = max(worst_num, e / e0ref)
@@ -179,8 +179,8 @@ let sys = SRHD(5/3)
                      solver = hllc_flux, integrator = :ssprk2, limiter = :mc,
                      CFL = 0.3, t_final = tend)
         n, p, v = primitives(sys, r.U)
-        xs = crossing(g.x, p, 0.5 * (ex.pstar + ex.pR))         # shock: half the pressure jump
-        xc = crossing(g.x, n, 0.5 * (ex.nstarL + ex.nstarR))    # contact: half the density jump
+        xs = crossing(g.x, p, 0.5 * (ex.pstar + ex.pR))         # shock at half the pressure jump
+        xc = crossing(g.x, n, 0.5 * (ex.nstarL + ex.nstarR))    # contact at half the density jump
         xh = crossing(g.x, p, ex.pL - 1e-3)                     # rarefaction head
         ss, sc, sh = (xs - 0.5)/r.t, (xc - 0.5)/r.t, (xh - 0.5)/r.t
         push!(errs, abs(ss - ξs))
@@ -195,9 +195,10 @@ end
 # ==========================================================================================
 hdr("SA5  Strong-shock asymptotics for a symmetric collision:  p*/(p₀W²) → Γ²/(Γ-1)")
 # ==========================================================================================
-# Two equal streams meeting at ±v.  By symmetry v*=0, so the shock relative velocity IS v, and
+# Two equal streams meet at ±v. By symmetry v* = 0, so each stream moves at v relative to the
+# shocked fluid, and
 #     V² = (Γ-1)(r-1)² / [(1+r(Γ-1))(r+Γ-1)],   r ≡ p*/p₀.
-# Setting V² = 1 - 1/W² and letting r, W → ∞ leaves  r → Γ² W² /(Γ-1).  Derived, then measured.
+# With V² = 1 - 1/W² and r, W → ∞ this gives r → Γ² W²/(Γ-1).
 let
     pred = Γ^2 / (Γ - 1)
     @printf("  predicted constant Γ²/(Γ-1) = %.8f\n\n", pred)
@@ -209,7 +210,7 @@ let
         push!(ws, W2); push!(cs_, c)
         @printf("   %.6f  %13.2f  %14.4f  %13.8f  %10.2e\n", v, W2, s.pstar, c, abs(c/pred - 1))
     end
-    # and the numerics have to find it too
+    # the numerical plateau at v = ±0.999
     sys = SRHD(5/3); g = Grid(800)
     r = simulate(sys, g, riemann_ic(sys, g, (1.0,1.0,0.999), (1.0,1.0,-0.999)); solver = hllc_flux,
                  integrator = :ssprk3, limiter = :mc, CFL = 0.3, t_final = 0.15)
@@ -227,8 +228,8 @@ end
 # ==========================================================================================
 hdr("SA6  Contact smearing exponents:  L1 ∝ Δx^{1/2} first order,  Δx^{2/3} for a TVD scheme")
 # ==========================================================================================
-# Classical result for a linearly degenerate field: monotone first-order schemes smear an isolated
-# contact to a width ∝ √(Δx·t), giving L1 ∝ Δx^{1/2}; a second-order TVD scheme gives Δx^{2/3}.
+# For a linearly degenerate field a monotone first-order scheme smears an isolated contact to a
+# width ∝ √(Δx·t), so L1 ∝ Δx^{1/2}. A second-order TVD scheme gives Δx^{2/3}.
 let sys = SRHD(5/3)
     println("  limiter   Nx      L1(n)        exponent     (expected)")
     ok = true
@@ -274,7 +275,7 @@ let sys = SRHD(5/3)
     @printf("  (a) uniform state after 0.5 time units, 12 scheme combinations: max|ΔU| = %.2e\n",
             worst_u)
 
-    # (b) mirror symmetry: x → -x with v → -v must map the solution onto its mirror image
+    # (b) mirror symmetry, x → -x with v → -v maps the solution onto its mirror image
     worst_m = 0.0
     for lim in LIMITERS
         gg = Grid(400)
@@ -307,15 +308,15 @@ end
 # ==========================================================================================
 hdr("SA8  Vacuum structure, and the closed-form law for a symmetric double rarefaction")
 # ==========================================================================================
-# Two streams receding at ∓v.  Symmetry forces v* = 0, so the left rarefaction invariant
-# atanh v + (k/Γ) ln e = const closes immediately:
+# Two streams recede at ∓v. Symmetry forces v* = 0, and the left rarefaction invariant
+# atanh v + (k/Γ) ln e = const then gives
 #
-#     p* = p₀ · exp[ -(Γ/√(Γ-1)) · atanh v ]
+#     p* = p₀ · exp[ -(Γ/√(Γ-1)) · atanh v ].
 #
-# It is positive for every v < 1: SRHD never produces vacuum under this equation of state, because
-# the invariant carries atanh v, which diverges only AT the light cone.  W1's invariant carries
-# ln sin(θ+φ) instead, which is bounded — so its rarefaction curve reaches v = 1 at FINITE energy
-# density and it cannot rarefy to vacuum at all.
+# This is positive for every v < 1, so SRHD never produces vacuum with this equation of state. The
+# invariant carries atanh v, which diverges only at the light cone. W1's invariant carries
+# ln sin(θ+φ) instead, which is bounded, so its rarefaction curve reaches v = 1 at finite energy
+# density and W1 cannot rarefy to vacuum at all.
 let
     println("  (a) the closed-form star pressure against the exact solver")
     println("        v          exact p*        exp[-(Γ/k)atanh v]     rel. diff")
@@ -365,7 +366,7 @@ let
     println()
     println("  This is where the a-posteriori fallback earns its keep: before it, `:mc` blew up from")
     println("  v = ±0.92 upward (identically for all three fluxes, so it was the reconstruction and")
-    println("  not the flux) while `:none` and `:minmod` survived to ±0.999. See AUDIT.md I-1.")
+    println("  not the flux) while `:none` and `:minmod` survived to ±0.999. See docs/AUDIT.md I-1.")
     ok = worst < 1e-9 && floor_w1 > 0.2 && allok
     @printf("  gate: closed form matches the solver to 1e-9 (%.1e), W1 floor finite (%.5f),\n",
             worst, floor_w1)
@@ -376,11 +377,11 @@ end
 # ==========================================================================================
 hdr("SA9  Cross-check against an independently written solver in different variables")
 # ==========================================================================================
-# A from-scratch Γ-law SRHD solver in the STANDARD rest-mass variables U = (D, m, E) =
-# (ρW, ρhW²v, ρhW² - p) with h = 1 + Γ/(Γ-1) p/ρ, primitive recovery by bisection on p — a
-# different state vector, a different equation of state, a different inversion.  That system
-# carries the rest mass in T^{μν}; ours does not, so the two agree only as ρ/p → 0, and the
-# difference must vanish LINEARLY in ρ/p.  That scaling is the check.
+# A separately written first-order Γ-law SRHD solver in the standard rest-mass variables
+# U = (D, m, E) = (ρW, ρhW²v, ρhW² - p) with h = 1 + Γ/(Γ-1) p/ρ, and primitive recovery by
+# bisection on p. Its state vector, equation of state and inversion all differ from ours. It
+# carries the rest mass in T^{μν} and ours does not, so the two agree only as ρ/p → 0. The check
+# is that their difference vanishes linearly in ρ/p.
 module RestMassSRHD
     export solve_dme
     const Γ = 5/3
@@ -430,7 +431,7 @@ module RestMassSRHD
 end
 using .RestMassSRHD
 let sys = SRHD(5/3), Nx = 800
-    # ours, at first order with the same CFL, on the same pressure data
+    # our solver at first order, with the same CFL and the same pressure data
     g = Grid(Nx)
     r = simulate(sys, g, riemann_ic(sys, g, (1.0, 1.0, 0.0), (1.0, 0.1, 0.0));
                  solver = rusanov_flux, integrator = :euler, limiter = :none,
@@ -459,11 +460,11 @@ end
 # ==========================================================================================
 hdr("SA10  Smooth simple wave against the method of characteristics")
 # ==========================================================================================
-# A right-going simple wave: J₋ = atanh v - (k/Γ) ln e is uniform, so v is a function of e alone,
-# and every fluid element rides a STRAIGHT characteristic x = x₀ + λ₊(x₀) t with λ₊ = (v+k)/(1+vk).
-# Until those characteristics cross, the exact solution follows by inverting that map — analytic in
-# everything but one scalar root-find, and independent of any grid.  The crossing time is predicted
-# in advance from t_s = -1/min λ₊'(x₀).  Periodic, so no boundary can contaminate the rate.
+# A right-going simple wave. J₋ = atanh v - (k/Γ) ln e is uniform, so v is a function of e alone,
+# and the state is constant along straight characteristics x = x₀ + λ₊(x₀) t with
+# λ₊ = (v+k)/(1+vk). Until they cross, the exact solution follows by inverting this map with one
+# scalar root-find, independent of any grid. They first cross at t_s = -1/min λ₊'(x₀). The box is
+# periodic, so no boundary affects the rate.
 let sys = SRHD(5/3)
     e0 = 1.0 / (Γ - 1); A = 0.6
     ebar(s) = e0 * (1 + A * sin(2π * s))

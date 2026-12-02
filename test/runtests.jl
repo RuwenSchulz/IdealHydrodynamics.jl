@@ -1,7 +1,7 @@
 using IdealHydrodynamics, Test, StaticArrays, LinearAlgebra, Printf
 
-# the exact SRHD Riemann solution lives in bench/ (not a package dependency); load it for the
-# one test that needs a reference profile rather than an identity
+# The exact SRHD Riemann solver lives in bench/ and is not a package dependency. One test below
+# uses it as a reference profile.
 include(joinpath(@__DIR__, "..", "bench", "exact_riemann_ur.jl"))
 using .ExactRiemannUR
 solve_riemann_ur_for_test(L, R; Γ = 5/3) =
@@ -12,14 +12,12 @@ const SYSTEMS = (SRHD(5/3), SRHD(4/3), W1(5/3), W1(4/3))
 # ------------------------------------------------------------------------------------------
 # Allocation measurement.
 #
-# `@allocated f(x)` on a single call does not measure `f`: it measures `f` plus whatever the
-# compiler decided to box around the measurement, and that decision is not stable across Julia
-# versions.  Measured here on the same source: the two testsets below, written as a bare
-# `@allocated call == 0`, reported 0 B on 1.11+ and 32 B (solver) / 128 B (rhs) on 1.9 and 1.10 —
-# constant-propagation folding the loop variable away on the newer compiler, nothing about this
-# package.  So call the kernel n times and once, and difference: the harness's own fixed cost
-# cancels and what is left is the cost of one more call.  The `Ref(n)[]` keeps `n` off the
-# compiler's books, otherwise it specialises the driver per literal and unrolls the loop away.
+# `@allocated` on a single call also counts what the compiler boxes around the measurement, and
+# that differs between Julia versions. Written as a bare `@allocated call == 0`, the two testsets
+# below give 0 B on 1.11 and later, and 32 B (solver) and 128 B (rhs) on 1.9 and 1.10. So we
+# measure n calls and one call and take the difference per extra call, which cancels the fixed
+# cost of the harness. `Ref(n)[]` hides `n` from the compiler, which would otherwise specialise
+# the driver on the literal and unroll the loop.
 _nsolve(s, sys, UL, VL, UR, VR, n::Int) =
     (a = zero(UL); for _ in 1:n; a += s(sys, UL, VL, UR, VR); end; a)
 _nrhs(dU, U, sys, g, slv, ws, lim, n::Int) =
@@ -57,7 +55,7 @@ end
         for n in (0.2, 1.0), p in (0.05, 1.0, 20.0), v in (-0.8, -0.3, 0.0, 0.3, 0.8)
             V = SVector(n, p, v)
             U = prim2cons(sys, V)
-            J = zeros(3, 3)                                  # numerical dF/dU (central, complex-free)
+            J = zeros(3, 3)                                  # dF/dU by central differences
             for j in 1:3
                 h = 1e-6 * max(abs(U[j]), 1.0)
                 ej = SVector(j == 1, j == 2, j == 3) .* h
@@ -85,11 +83,10 @@ end
 
 # ------------------------------------------------------------------------------------------
 @testset "HLLC sharpens the contact; the T^{μν} sector stays exactly uniform" begin
-    # Uniform p and v, jump in the advected charge n: the exact solution translates the jump
-    # rigidly at speed v.  The (T^{00},T^{0x}) sector must stay uniform to round-off for every
-    # solver; the charge is smeared by all of them (upwinding a discontinuity is diffusive at
-    # CFL<1) but HLLC, which upwinds it at the contact speed instead of the acoustic speed,
-    # must be measurably sharper.
+    # Uniform p and v with a jump in the advected charge n. The exact solution moves the jump
+    # rigidly at speed v. Every solver keeps the (T^{00}, T^{0x}) sector uniform to round-off and
+    # smears the charge, since upwinding a discontinuity is diffusive at CFL < 1. HLLC upwinds the
+    # charge at the contact speed instead of the acoustic speed, so its jump should be sharper.
     for sys in (SRHD(5/3), W1(5/3))
         grid = Grid(200)
         U0 = riemann_ic(sys, grid, (1.0, 1.0, 0.4), (0.2, 1.0, 0.4))
@@ -98,7 +95,7 @@ end
             r = simulate(sys, grid, U0; solver, integrator = :ssprk2, limiter = :none,
                          CFL = 0.4, t_final = 0.25)
             n, p, v = primitives(sys, r.U)
-            # cells strictly between the two plateaux = smearing width
+            # smearing width, the number of cells strictly between the two plateaux
             widths[name] = count(x -> 0.2 + 1e-6 < x < 1.0 - 1e-6, n[3:end-2])
             @test all(isfinite, n) && all(p .> 0)
             @test maximum(abs.(v .- 0.4)) < 1e-9          # the (T00,T0x) sector stays uniform
@@ -108,8 +105,8 @@ end
         @test widths[:hllc] < 0.75 * widths[:hll]
         @test widths[:hll] <= widths[:rusanov]
 
-        # With MUSCL the limiter dominates the width, so the three solvers converge to the same
-        # ~14 cells; HLLC keeps its edge in L1 because it still upwinds the charge at the contact.
+        # With MUSCL the limiter sets the width, about 14 cells for all three solvers. HLLC still
+        # has the smallest L1 error because it upwinds the charge at the contact.
         l1 = Dict{Symbol,Float64}()
         for (name, solver) in ((:rusanov, rusanov_flux), (:hll, hll_flux), (:hllc, hllc_flux))
             r = simulate(sys, grid, U0; solver, integrator = :ssprk2, limiter = :mc,
@@ -122,15 +119,15 @@ end
         end
         @info "contact L1(n), MUSCL :mc" sys l1
         @test l1[:hllc] < l1[:hll] < l1[:rusanov]
-        @test l1[:hll] < 0.5 * widths[:hll] / grid.Nx * 2      # MUSCL is far better than 1st order
+        @test l1[:hll] < 0.5 * widths[:hll] / grid.Nx * 2      # MUSCL beats first order clearly
     end
 end
 
 # ------------------------------------------------------------------------------------------
 @testset "MUSCL reaches second order and never leaves the physical cone" begin
     sys = SRHD(5/3)
-    # smooth interior pulse with outflow edges: the waves stay away from the boundary, so the
-    # measured rate is the scheme's, not the boundary treatment's
+    # A smooth pulse in the interior with outflow edges. The waves do not reach the boundary, so
+    # the measured rate is that of the scheme alone.
     ic(g) = begin
         U = Matrix{Float64}(undef, 3, g.Nx)
         for i in 1:g.Nx
@@ -162,7 +159,7 @@ end
         @test lo < rate < hi
     end
 
-    # the reconstruction guard: hard problems must stay physical under every limiter
+    # The reconstruction guard keeps hard problems physical under every limiter.
     for lim in LIMITERS, (L, R, tend) in (((1.0, 1e6, 0.0), (1.0, 1.0, 0.0), 0.02),
                                           ((1.0, 1.0, 0.999), (1.0, 1.0, -0.999), 0.15),
                                           ((1.0, 1.0, 0.0), (1e-6, 1e-10, 0.0), 0.20))
@@ -178,15 +175,15 @@ end
 
 # ------------------------------------------------------------------------------------------
 @testset "cell_admissible agrees with cons2prim exactly" begin
-    # This is the regression for a real defect: `is_admissible` used to omit the `x > 0` test that
-    # `cons2prim` performs, so `simulate` accepted states `cons2prim` then refused, the
-    # a-posteriori fallback never fired, and a strong double rarefaction ran away to T^{00} ~ -1e22.
+    # The a-posteriori fallback fires only on states that `cell_admissible` rejects. If it accepted
+    # a state that `cons2prim` refuses, for example by missing the `x > 0` test, the fallback would
+    # stay silent and a strong double rarefaction would run away to T^{00} ~ -1e22.
     for sys in SYSTEMS
         rng = 987654321
         lcg() = (rng = (1103515245 * rng + 12345) % 2147483648; rng / 2147483648)
         mismatches = 0
         for _ in 1:20_000
-            # deliberately sample well outside the physical cone
+            # sample well outside the physical cone on purpose
             U = SVector(4 * (lcg() - 0.4), 6 * (lcg() - 0.5), 3 * (lcg() - 0.3))
             strict_ok = try
                 V = cons2prim(sys, U)
@@ -202,8 +199,9 @@ end
 
 # ------------------------------------------------------------------------------------------
 @testset "a-posteriori fallback keeps strong rarefactions admissible" begin
-    # Symmetric receding rarefactions.  The exact star pressure is closed form,
-    #   p* = p₀ exp[-(Γ/√(Γ-1)) atanh v],  positive for every v < 1 (this EoS never makes vacuum).
+    # Symmetric receding rarefactions. The exact star pressure is
+    #   p* = p₀ exp[-(Γ/√(Γ-1)) atanh v],
+    # positive for every v < 1, so this EoS never produces vacuum.
     sys = SRHD(5/3); Γ = 5/3; k = sqrt(Γ - 1)
     for v in (0.9, 0.95, 0.99), lim in (:none, :minmod, :mc), sv in (hll_flux, hllc_flux)
         g = Grid(400)
@@ -212,13 +210,12 @@ end
         n, p, vv = primitives(sys, r.U)
         @test all(isfinite, p) && minimum(p) > 0 && minimum(n) > 0 && maximum(abs.(vv)) < 1
         pstar = exp(-(Γ / k) * atanh(v))
-        # The plateau must be resolved, not sailed past. This used to be a ONE-SIDED bound
-        # (min p < 1.05 p*), written when every scheme undershot it; characteristic
-        # reconstruction moved v=0.99/:mc from 35% below p* to 6% above, which tripped it.
+        # The minimum pressure must come down to the plateau. The bound is 15 % above p* because
+        # characteristic reconstruction lands about 6 % above p* at v = 0.99 with :mc.
         @test minimum(p) < pstar * 1.15
     end
-    # ...and the projection is what closed that gap: at v=0.99 it lands far nearer the exact
-    # plateau than limiting the primitive variables does.
+    # At v = 0.99 the characteristic projection lands much nearer the exact plateau than
+    # limiting the primitive variables does.
     let v = 0.99, g = Grid(400), pstar = exp(-(Γ / k) * atanh(v))
         err = Dict{Symbol,Float64}()
         for sp in (:primitive, :characteristic)
@@ -231,7 +228,7 @@ end
         @info "double-rarefaction plateau, |min p/p* - 1|" err
         @test err[:characteristic] < 0.5 * err[:primitive]
     end
-    # and the fallback must not fire on an ordinary run
+    # On an ordinary Sod run the fallback does not fire.
     g = Grid(400)
     r = simulate(sys, g, riemann_ic(sys, g, (1.0,1.0,0.0), (0.125,0.1,0.0));
                  solver = hllc_flux, integrator = :ssprk2, limiter = :mc, CFL = 0.3, t_final = 0.35)
@@ -262,9 +259,9 @@ end
 
 # ------------------------------------------------------------------------------------------
 @testset "the characteristic structure is the flux Jacobian's" begin
-    # prim_jacobian and eigenvectors are derived by hand in src/; these check the algebra rather
-    # than trusting it. A is compared against a finite-difference Jacobian assembled from
-    # cons2prim / flux / prim2cons, and R must diagonalise it with the ANALYTIC wave speeds.
+    # prim_jacobian and eigenvectors are derived by hand in src/. A is compared with a
+    # finite-difference Jacobian built from cons2prim, flux and prim2cons, and L A R must be
+    # diagonal with the analytic wave speeds on the diagonal.
     for sys in SYSTEMS
         worstA = 0.0; worstD = 0.0
         for n in (0.3, 1.0), p in (0.2, 1.0, 30.0), v in (-0.8, -0.3, 0.0, 0.45, 0.9)
@@ -294,8 +291,8 @@ end
 # ------------------------------------------------------------------------------------------
 @testset "characteristic reconstruction removes the strong-shock overshoot" begin
     # Limiting the primitive variables lets a jump in one characteristic field leak into another.
-    # On an ultrarelativistic two-shock collision that shows up as a real TVD violation; projecting
-    # onto the characteristic fields first removes it, and improves the L1 error at the same time.
+    # In an ultrarelativistic two-shock collision this breaks TVD. Projecting onto the
+    # characteristic fields before limiting removes the overshoot and also lowers the L1 error.
     sys = SRHD(5/3); L = (1.0, 1.0, 0.99); R = (1.0, 1.0, -0.99)
     ex = solve_riemann_ur_for_test(L, R)
     over = Dict{Symbol,Float64}(); tv = Dict{Symbol,Float64}()
@@ -309,17 +306,16 @@ end
         tv[sp] = sum(abs.(diff(p))) / sum(abs.(diff(pex)))
     end
     @info "strong-shock overshoot" over tv
-    @test over[:primitive] > 1e-2                     # the defect is real
+    @test over[:primitive] > 1e-2                     # the primitive overshoot is there
     @test over[:characteristic] < 0.05 * over[:primitive]
-    @test tv[:characteristic] < 1.02                  # essentially TVD again
+    @test tv[:characteristic] < 1.02                  # close to TVD
 end
 
 # ------------------------------------------------------------------------------------------
 @testset "the right-hand side allocates nothing per cell" begin
-    # The workspace exists so that a step costs no temporaries: what the right-hand side allocates
-    # must therefore not depend on how many cells it sweeps.  Measured: 0 B/call from Julia 1.11
-    # on, and a grid-independent 96 B/call on 1.9 and 1.10, which is the keyword tuple at the call
-    # boundary — five words, once per call, not once per cell.
+    # With the workspace a step needs no temporaries, so what the right-hand side allocates must
+    # not depend on the number of cells. Julia 1.11 and later allocate 0 B per call. Julia 1.9 and
+    # 1.10 allocate 112 B per call for the keyword tuple at the call boundary, on any grid.
     sys = SRHD(5/3)
     for lim in (IdealHydrodynamics.noslope, IdealHydrodynamics.mc)
         b = Float64[]
@@ -330,8 +326,8 @@ end
             push!(b, per_call_bytes(_nrhs, (dU, U, sys, g, hllc_flux, ws, lim), 33))
         end
         @info "rhs bytes per call" limiter=lim Nx128=b[1] Nx4096=b[2]
-        @test b[1] == b[2]                        # 32× the cells, not one byte more
-        @test b[2] <= 128                         # and O(1) at that: the call boundary, no more
+        @test b[1] == b[2]                        # 32 times the cells, the same bytes
+        @test b[2] <= 128                         # at most the call-boundary cost
     end
 end
 
@@ -348,7 +344,7 @@ end
         r = simulate(sys, grid, U0; solver, integrator = :ssprk3, limiter = lim, CFL = 0.3,
                      t_final = 0.3, bc = :periodic)
         for k in 1:3
-            # cells 1 and Nx are the periodic ghosts; sum over the real cells
+            # cells 1 and Nx are the periodic ghosts, so sum over the interior
             m0 = sum(@view U0[k, 2:grid.Nx-1]); m1 = sum(@view r.U[k, 2:grid.Nx-1])
             @test abs(m1 - m0) / max(abs(m0), 1e-12) < 1e-11
         end
@@ -361,7 +357,7 @@ end
     UL = prim2cons(sys, SVector(1.0, 1.0, 0.0));  VL = cons2prim(sys, UL)
     UR = prim2cons(sys, SVector(0.125, 0.1, 0.0)); VR = cons2prim(sys, UR)
     for solver in (rusanov_flux, hll_flux, hllc_flux)
-        # exactly zero, on every version tested (1.9 through 1.12)
+        # zero on Julia 1.9 to 1.12
         @test per_call_bytes(_nsolve, (solver, sys, UL, VL, UR, VR), 257) == 0
     end
 end
@@ -372,12 +368,12 @@ end
     @test_throws ConsToPrimError cons2prim(sys, SVector(1.0, 5.0, 1.0))      # |S| ≫ T00
     @test_throws ConsToPrimError cons2prim(sys, SVector(-1.0, 0.0, 1.0))     # negative energy
     @test_throws ConsToPrimError cons2prim(W1(5/3), SVector(-1.0, 0.0, 1.0))
-    # ... and the check can be switched off inside a limiter
+    # the check can be switched off inside a limiter
     @test all(isfinite, cons2prim(sys, SVector(1.0, 5.0, 1.0); check = false))
 end
 
 # ------------------------------------------------------------------------------------------
-# hydro_rhs! as an operator, the CFL machinery, the limiters, periodic_grid, simulate's contract
+# Known answers for hydro_rhs!, the CFL step, the limiters, periodic_grid and simulate.
 include("known_answers.jl")
 
 end

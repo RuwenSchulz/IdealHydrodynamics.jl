@@ -1,0 +1,46 @@
+% One time step of the finite-volume scheme. Build with
+%   pdflatex step.tex && pdftocairo -svg step.pdf step.svg
+\documentclass[border=0pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,tikz}
+\usetikzlibrary{arrows.meta,calc}
+\definecolor{cellfill}{RGB}{214,232,250}
+\definecolor{celledge}{RGB}{58,108,186}
+\definecolor{slope}{RGB}{96,40,170}
+\definecolor{fan}{RGB}{200,140,0}
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm,line cap=round,
+  num/.style={circle,draw=black,line width=.7pt,inner sep=1.2pt,font=\small\bfseries},
+  txt/.style={anchor=west,font=\large,text width=8.6cm}]
+\fill[white,rounded corners=10pt] (-0.9,-1.25) rectangle (20.2,5.35);
+% ---- cells and their averages ------------------------------------------------------------
+\foreach \c/\h/\s in {1/2.70/0.00, 3/2.45/-0.28, 5/1.75/-0.40, 7/0.85/-0.08, 9/0.72/0.00} {
+  \fill[cellfill] (\c-1,0) rectangle (\c+1,\h);
+  \draw[celledge,line width=.8pt] (\c-1,\h) -- (\c+1,\h);
+  \draw[slope,line width=2pt] (\c-1,\h-\s) -- (\c+1,\h+\s);
+}
+\foreach \x in {0,2,...,10} \draw[black!35,line width=.6pt] (\x,0) -- (\x,3.15);
+\draw[-{Stealth[length=7pt]},line width=.9pt] (-0.2,0) -- (10.7,0) node[right,font=\large] {$x$};
+\foreach \c/\l in {3/{i-1},5/{i},7/{i+1}} \node[font=\large,anchor=north] at (\c,-0.1) {$\l$};
+% ---- edge states at the face i+1/2 --------------------------------------------------------
+\fill[slope] (6,1.35) circle (3.2pt) node[anchor=south west,xshift=2pt,font=\large] {$V_L$};
+\fill[slope] (6,0.93) circle (3.2pt) node[anchor=north west,xshift=2pt,font=\large] {$V_R$};
+% ---- Riemann fan in the (x, t) plane above the face -------------------------------------------
+\draw[black!35,line width=.6pt,dashed] (6,3.15) -- (6,3.45);
+\begin{scope}[shift={(6,3.45)}]
+  \draw[fan,line width=1.6pt] (0,0) -- (-1.25,1.45) node[above,font=\large] {$\lambda_-$};
+  \draw[fan,line width=1.6pt] (0,0) -- (0.35,1.45)  node[above,font=\large] {$v$};
+  \draw[fan,line width=1.6pt] (0,0) -- (1.45,1.45)  node[above,font=\large] {$\lambda_+$};
+  \fill[black] (0,0) circle (2.4pt);
+  \node[anchor=east,font=\large] at (-0.15,0.05) {$F_{i+1/2}$};
+\end{scope}
+% ---- the step in words -------------------------------------------------------------------
+\begin{scope}[shift={(11.3,0)}]
+  \node[num] at (0,4.55) {1}; \node[txt] at (0.35,4.55) {primitive variables $(n,p,v)$ of each cell};
+  \node[num] at (0,3.55) {2}; \node[txt] at (0.35,3.55) {a limited slope in each cell};
+  \node[num] at (0,2.55) {3}; \node[txt] at (0.35,2.55) {the flux at each face from a Riemann solver};
+  \node[num] at (0,1.5) {4}; \node[txt] at (0.35,1.5) {$U_i \leftarrow U_i - \dfrac{\Delta t}{\Delta x}\,\bigl(F_{i+1/2} - F_{i-1/2}\bigr)$};
+  \node[num] at (0,0.35) {5}; \node[txt] at (0.35,0.35) {an unphysical cell repeats the step\\ with zero slope around it};
+\end{scope}
+\end{tikzpicture}
+\end{document}

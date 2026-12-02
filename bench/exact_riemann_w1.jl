@@ -1,38 +1,37 @@
-# exact_riemann_w1.jl — EXACT Riemann solution for the W→1 truncation, i.e. the system that
-# `1p1DIdealHydro_non_relativistic.jl` integrates:
+# Exact Riemann solution of the W→1 truncation, the system that
+# 1p1DIdealHydro_non_relativistic.jl integrates,
 #
 #     ∂_t e + ∂_x[Γ e v]                  = 0
 #     ∂_t (Γ e v) + ∂_x[(Γ-1)e + Γ e v²]  = 0        p = (Γ-1) e,   w ≡ e + p = Γ e
 #     ∂_t n + ∂_x[n v]                    = 0
 #
-# — the relativistic system with every Lorentz factor set to one.  This file exists so that the
-# claim "the W1 solver converges, but to a star state 30% away from the relativistic one" can be
-# checked against W1's OWN exact answer rather than only against a fine grid.
+# This is the relativistic system with every Lorentz factor set to one. Its exact solution lets
+# the W1 numerics be checked against W1's own answer, whose star state lies 30 % away from the
+# relativistic one, and not only against a fine grid.
 #
-# Characteristics.  The flux Jacobian has trace 2v and determinant Γv² - (Γ-1), so
+# Characteristics. The flux Jacobian has trace 2v and determinant Γv² - (Γ-1), so
 #
 #     λ_± = v ± k √(1-v²),        k ≡ √(Γ-1),        λ_0 = v.
 #
-# Note what that costs: max over v of λ_+ is √Γ = √(1+k²), attained at v = 1/√Γ.  That is > 1 for
-# every Γ > 1 — 1.1547 at Γ = 4/3, 1.2910 at the scripts' Γ = 5/3.  Dropping the Lorentz factors
-# does not merely approximate the relativistic system, it breaks its causality.
-# (Corrected 2026-11-06: this said 2k/√Γ at v = k/√Γ, i.e. "causal for Γ ≤ 4/3", which is false.)
+# The maximum of λ_+ over v is √Γ = √(1+k²), reached at v = 1/√Γ. It exceeds 1 for every Γ > 1,
+# with 1.1547 at Γ = 4/3 and 1.2910 at the scripts' Γ = 5/3, so dropping the Lorentz factors
+# breaks causality.
 #
-# Rarefactions.  Along the integral curve of the λ_∓ field, dv/de = (λ_∓ - Γv)/(Γe).  With
-# θ ≡ asin v, φ ≡ atan(1/k) and φ' ≡ atan(k) these integrate in closed form to
+# Rarefactions. Along the integral curve of the λ_∓ field dv/de = (λ_∓ - Γv)/(Γe). With
+# θ ≡ asin v, φ ≡ atan(1/k) and φ' ≡ atan(k) this integrates in closed form to
 #
 #     λ_- field:   e = e_a · [sin(θ_a+φ)/sin(θ+φ)] · exp(-(θ-θ_a)/k)
 #     λ_+ field:   e = e_a · [cos(θ_a+φ')/cos(θ+φ')] · exp(+(θ-θ_a)/k)
 #
-# equivalently the invariants  Ψ_∓ = ln e ± θ/k + ln sin(θ+φ) resp. ln e - θ/k + ln cos(θ+φ').
-# `check_invariants` re-derives these by integrating the ODE numerically and comparing.
+# so ln e + θ/k + ln sin(θ+φ) is invariant along the λ_- field and ln e - θ/k + ln cos(θ+φ')
+# along the λ_+ field. `check_invariants` compares these with a numerical integration of the ODE.
 #
-# Shocks.  The two Rankine-Hugoniot conditions close on a QUADRATIC in the shock speed S:
+# Shocks. The two Rankine-Hugoniot conditions reduce to a quadratic in the shock speed S,
 #
 #     S²[(Γ-1)e_b + e_a] - 2Γ e_a v_a S + [Γ² e_a v_a² - Γ(Γ-1) e_b] = 0,
 #     v_b = [S(e_b - e_a) + Γ e_a v_a] / (Γ e_b).
 #
-# Inside a fan the wave speed depends on v alone, so it inverts without a root-find:
+# Inside a fan the wave speed depends on v alone, so it inverts without a root-find,
 # ξ = v ∓ k√(1-v²)  ⇒  v = [ξ ± √((Γ-1)(Γ - ξ²))]/Γ.
 module ExactRiemannW1
 
@@ -47,7 +46,7 @@ export solve_riemann_w1, sample_riemann_w1, RiemannW1Solution, max_signal_speed_
 @inline max_signal_speed_w1(Γ) = sqrt(Γ)
 
 # --- rarefaction curves -----------------------------------------------------------------------
-# side = +1 : left wave  (λ_- field);  side = -1 : right wave (λ_+ field)
+# side = +1 is the left wave (λ_- field), side = -1 the right wave (λ_+ field)
 @inline function raref_e(θ, θa, ea, Γ, side)
     k = k_of(Γ)
     if side == +1
@@ -59,7 +58,7 @@ export solve_riemann_w1, sample_riemann_w1, RiemannW1Solution, max_signal_speed_
     end
 end
 
-# θ range on which the curve is regular (the denominators above must keep their sign)
+# θ range on which the curve is regular, where the denominators above keep their sign
 @inline function θ_bounds(θa, Γ, side)
     k = k_of(Γ)
     if side == +1
@@ -76,20 +75,20 @@ function v_behind_w1(p, ea, va, Γ, side)
     pa = p_of_e(ea, Γ)
     e = e_of_p(p, Γ)
     θa = asin(clamp(va, -1 + 1e-15, 1 - 1e-15))
-    if p <= pa                                    # rarefaction: invert e(θ), monotone in θ
+    if p <= pa                                    # rarefaction, invert e(θ), monotone in θ
         lo, hi = θ_bounds(θa, Γ, side)
         f(θ) = raref_e(θ, θa, ea, Γ, side) - e
-        # e decreases as θ moves away from θa in the wave's direction; bracket on that side
+        # e decreases as θ moves away from θa in the direction of the wave, so bracket on that side
         a, b = side == +1 ? (θa, hi) : (lo, θa)
         fa, fb = f(a), f(b)
-        fa * fb > 0 && return side == +1 ? sin(hi) : sin(lo)   # vacuum: fan cannot reach p
+        fa * fb > 0 && return side == +1 ? sin(hi) : sin(lo)   # vacuum, the fan cannot reach p
         for _ in 1:200
             m = 0.5 * (a + b); fm = f(m)
             (abs(fm) < 1e-15 * max(e, 1.0) || b - a < 1e-15) && (a = b = m; break)
             sign(fm) == sign(fa) ? (a = m; fa = fm) : (b = m)
         end
         return sin(0.5 * (a + b))
-    else                                          # shock: the RH quadratic
+    else                                          # shock, from the RH quadratic
         S = shock_speed_w1(ea, va, e, Γ, side)
         return (S * (e - ea) + Γ * ea * va) / (Γ * e)
     end
@@ -148,7 +147,7 @@ struct RiemannW1Solution
     pstar::Float64; vstar::Float64
     nstarL::Float64; nstarR::Float64
     left_is_shock::Bool; right_is_shock::Bool
-    ξ::NTuple{4,Float64}          # (Lhead, Ltail, Rtail, Rhead); contact sits at vstar
+    ξ::NTuple{4,Float64}          # (Lhead, Ltail, Rtail, Rhead), the contact is at vstar
 end
 
 function solve_riemann_w1(nL, pL, vL, nR, pR, vR; Γ = 5/3, tol = 1e-14, maxit = 300)

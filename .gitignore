@@ -5,3 +5,4 @@ examples/Manifest.toml
 
 # The legacy scripts write an animation into the working directory
 *.gif
+!docs/figures/*.gif

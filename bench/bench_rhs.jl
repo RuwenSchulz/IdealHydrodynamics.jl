@@ -1,26 +1,26 @@
 #!/usr/bin/env julia
-# bench_rhs.jl — the semi-discrete right-hand side `hydro_rhs!`, which is where `simulate` spends its
-# time (one call per SSP stage: two per step under :ssprk2, three under :ssprk3).
+# Times the semi-discrete right-hand side `hydro_rhs!`, where `simulate` spends its time. It is
+# called once per SSP stage, twice per step with :ssprk2 and three times with :ssprk3.
 #
 #   julia --project=Julia/IdealHydrodynamics.jl Julia/IdealHydrodynamics.jl/bench/bench_rhs.jl
 #
-# What run_benchmarks.jl B7 already times is the Riemann solve alone and one hydro_rhs! allocation
-# count with PRIMITIVE-space mc limiting. It never times the right-hand side per call, and never the
-# characteristic-space limiting that `simulate` uses by default (`limiter_space = :characteristic`:
-# an eigen-decomposition and a 3×3 inverse per cell per stage). This script times that matrix:
+# run_benchmarks.jl B7 times only the Riemann solve and counts the allocations of one hydro_rhs!
+# call with mc limiting in primitive variables. This script times the right-hand side per call,
+# including the limiting in characteristic variables that `simulate` uses by default, which costs
+# an eigen-decomposition and a 3×3 inverse per cell and stage. It runs every combination of
 #
 #   system     SRHD, W1
 #   solver     rusanov_flux, hll_flux, hllc_flux
-#   slopes     :none (first order) | mc in primitive variables | mc in characteristic variables
-#   size       Nreal = 400 (examples, tests), 3200 (bench B1), 12800 (bench B2's reference grid)
+#   slopes     :none (first order), mc in primitive variables, mc in characteristic variables
+#   size       Nreal = 400 (examples, tests), 3200 (bench B1), 12800 (reference grid of bench B2)
 #
-# on a smooth periodic state with gradients in every field, so the limiter does real work in every cell.
+# on a smooth periodic state with gradients in every field, so the limiter acts in every cell.
 #
-# Physics gates (exit 1 on a failure), for every row:
-#   * telescoping: on a periodic grid the flux differences cancel, |Σ dU_k| ≤ 1e-12 · Σ|dU_k|;
-#   * consistency: dU converges to the exact -∂ₓF(U(x)) of the PDE at the order of the scheme,
-#     observed L1 order between Nreal = 3200 and 12800 ≥ 0.8 for :none and ≥ 1.7 for MUSCL
-#     (measured 2026-11-06: 1.00 and 1.94; 400→3200 is still pre-asymptotic for mc/char, 1.76).
+# Two physics gates apply to every row, and the script exits 1 if one fails. On a periodic grid
+# the flux differences telescope, so |Σ dU_k| ≤ 1e-12 · Σ|dU_k|. And dU converges to the exact
+# -∂ₓF(U(x)) at the order of the scheme, with an L1 order between Nreal = 3200 and 12800 of at
+# least 0.8 for :none and 1.7 for MUSCL. The measured orders are 1.00 and 1.94. Between 400 and
+# 3200 mc/char is not yet asymptotic (1.76).
 
 using IdealHydrodynamics, StaticArrays, Printf, LinearAlgebra
 include(joinpath(@__DIR__, "timing.jl"))
@@ -31,11 +31,12 @@ const SYSTEMS = (SRHD(5/3), W1(5/3))
 const SOLVERS = (("rusanov", rusanov_flux), ("hll", hll_flux), ("hllc", hllc_flux))
 const SLOPES  = (("none", IH.noslope, false), ("mc/prim", mc, false), ("mc/char", mc, true))
 
-# The smooth periodic state of bench B4: every primitive has a gradient, nothing approaches the cone.
+# The smooth periodic state of bench B4. Every primitive has a gradient, and all states stay far
+# from the light cone.
 Vexact(x) = SVector(1 + 0.4sin(2π * x), 1 + 0.6sin(4π * x), 0.3cos(2π * x))
 Fexact(sys, x) = (V = Vexact(x); flux(sys, prim2cons(sys, V), V))
-# -∂ₓF by a central difference on the CLOSED-FORM profile (truncation ~1e-9 relative, far below the
-# scheme's error at every size here).
+# -∂ₓF by a central difference of the closed-form profile. Its truncation error, about 1e-9
+# relative, is far below the error of the scheme at every size here.
 mdFdx(sys, x; h = 1e-5) = -(Fexact(sys, x + h) - Fexact(sys, x - h)) / (2h)
 
 function setup(sys, Nreal)
@@ -84,7 +85,7 @@ function main()
             g, U, dU, ws = setup(sys, Nreal)
             f = () -> hydro_rhs!(dU, U, sys, g, solver, ws; bc = :periodic, limiter = lim, charwise = cw)
             m = measure(f; samples = 7, target = 0.01)
-            fill!(dU, NaN); f()                       # every entry must be written: NaN would survive
+            fill!(dU, NaN); f()                       # a NaN survives in any entry not written
             e = consistency_error(sys, g, dU)
             tr = telescoping_residual(g, dU)
             worst_tele = max(worst_tele, isfinite(tr) ? tr : Inf)

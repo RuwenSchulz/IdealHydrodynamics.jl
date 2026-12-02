@@ -1,8 +1,9 @@
-# timing.jl — the timer shared by bench/bench_*.jl. `include`d, never run on its own (its name misses
-# the `bench*` pattern, so run_suite.jl does not discover it).
+# The timer shared by bench/bench_*.jl. It is included, never run on its own, and its name does
+# not match the `bench*` pattern, so run_suite.jl does not discover it.
 #
-# The package environment, which the suite runs these scripts under, carries no BenchmarkTools, so this
-# is `@timed` repeated with a median. The first call is timed separately: it holds the compilation.
+# The suite runs these scripts in the package environment, which has no BenchmarkTools, so this
+# repeats `@timed` and takes the median. The first call is timed separately because it includes
+# the compilation.
 
 using Printf
 
@@ -24,10 +25,10 @@ and the share of it that was compilation (`NaN` where `@timed` does not report i
 picks it so one sample lasts about `target` seconds.
 """
 function measure(@nospecialize(f); samples::Int = 7, inner::Union{Int,Nothing} = nothing, target = 0.01)
-    # A dynamic call, so `f` is compiled INSIDE this timed region. Were `measure` specialised on
+    # A dynamic call, so `f` is compiled inside this timed region. If `measure` were specialised on
     # typeof(f), compiling it would compile `f` first, and the first call would show no compilation.
     t1 = @timed f()
-    return _measure_warm(f, t1, samples, inner, target)   # dynamic too: specialised only now
+    return _measure_warm(f, t1, samples, inner, target)   # also dynamic, specialised only here
 end
 
 function _measure_warm(f::F, t1, samples, inner, target) where {F}

@@ -1,26 +1,25 @@
-# exact_riemann_ur.jl — EXACT solution of the 1D Riemann problem for the system that
-# IdealHydrodynamics.jl actually integrates: a relativistic perfect fluid whose stress tensor
-# carries NO rest-mass term,
+# Exact solution of the 1D Riemann problem for the system IdealHydrodynamics.jl integrates, a
+# relativistic perfect fluid whose stress tensor has no rest-mass term,
 #
 #     T^{μν} = (e+p) u^μ u^ν + p η^{μν},     p = (Γ-1) e,     ∂_μ (n u^μ) = 0,
 #
-# with e the TOTAL energy density and n a charge that does not appear in T^{μν} (it is advected).
-# Because p = (Γ-1)e is a complete EoS in a single variable, the sound speed is a CONSTANT
+# with e the total energy density and n an advected charge that does not enter T^{μν}. Since
+# p = (Γ-1)e is a complete EoS in one variable, the sound speed is constant,
 #
 #     c_s² = (∂p/∂e)_s = Γ - 1  ≡ k²,
 #
-# which makes the whole Riemann fan closed-form: no isentrope root-find, no Taub adiabat.
+# and the whole Riemann fan is closed-form, with no isentrope root-find and no Taub adiabat.
 #
-# NOTE this is a DIFFERENT system from Julia/Projects/FiVoBenchmark/exact_riemann.jl, which carries
-# the rest mass (e = ρ + p/(Γ-1), h = 1 + Γ/(Γ-1) p/ρ). The two agree in the limit p/ρ → ∞; that
-# limit is used as an independent cross-check of this file (see `_selftest`).
+# This system differs from that of Julia/Projects/FiVoBenchmark/exact_riemann.jl, which carries the
+# rest mass (e = ρ + p/(Γ-1), h = 1 + Γ/(Γ-1) p/ρ). The two agree in the limit p/ρ → ∞. The
+# cross-check of this file in that limit is recorded in docs/AUDIT.md and is not run from here.
 #
-# Conventions follow Martí & Müller, Living Rev. Relativity 6 (2003) 7, §4:
-#   * left wave  (λ_- family): the invariant J_+ = atanh v + (k/Γ) ln e is constant across it,
-#   * right wave (λ_+ family): the invariant J_- = atanh v - (k/Γ) ln e is constant across it,
-#   * shocks use the EoS-agnostic relative-velocity relation
-#         V² = (p_b - p_a)(e_b - e_a) / [(e_a + p_b)(e_b + p_a)]
-#     composed relativistically with the pre-shock velocity.
+# Conventions follow Martí & Müller, Living Rev. Relativity 6 (2003) 7, §4. Across the left wave
+# (λ_- family) the invariant J_+ = atanh v + (k/Γ) ln e is constant, and across the right wave
+# (λ_+ family) the invariant J_- = atanh v - (k/Γ) ln e. Shocks use the EoS-independent relative
+# velocity
+#     V² = (p_b - p_a)(e_b - e_a) / [(e_a + p_b)(e_b + p_a)],
+# composed relativistically with the pre-shock velocity.
 module ExactRiemannUR
 
 export solve_riemann_ur, sample_riemann_ur, RiemannURSolution
@@ -50,11 +49,11 @@ Monotone in `p` (decreasing for the left wave, increasing for the right wave), c
 """
 function v_behind_ur(p, pa, va, Γ, side)
     k = cs_of(Γ)
-    if p <= pa                                    # rarefaction: exact Riemann invariant
+    if p <= pa                                    # rarefaction, by the Riemann invariant
         # left  wave: atanh v* = atanh va + (k/Γ) ln(pa/p)   (fluid accelerates towards +x)
         # right wave: atanh v* = atanh va - (k/Γ) ln(pa/p)
         return tanh(_atanh(va) + side * (k / Γ) * log(pa / p))
-    else                                          # shock: relativistic velocity composition
+    else                                          # shock, by relativistic velocity composition
         V = shock_relative_velocity(p, pa, Γ)
         return (va - side * V) / (1 - side * va * V)
     end
@@ -70,7 +69,7 @@ struct RiemannURSolution
     nstarR::Float64          # charge density just right of the contact
     left_is_shock::Bool
     right_is_shock::Bool
-    ξ::NTuple{5,Float64}     # self-similar speeds: (Lhead, Ltail, contact, Rtail, Rhead)
+    ξ::NTuple{5,Float64}     # self-similar speeds (Lhead, Ltail, contact, Rtail, Rhead)
 end
 
 """
@@ -83,7 +82,7 @@ function solve_riemann_ur(nL, pL, vL, nR, pR, vR; Γ = 5/3, tol = 1e-14, maxit =
     f(p) = v_behind_ur(p, pL, vL, Γ, +1) - v_behind_ur(p, pR, vR, Γ, -1)
     plo = 1e-14 * min(pL, pR)
     phi = 10 * max(pL, pR)
-    while f(phi) > 0                      # f decreasing: push the upper bracket until f < 0
+    while f(phi) > 0                      # f decreases, so raise the upper bracket until f < 0
         phi *= 10
         phi > 1e300 && error("solve_riemann_ur: failed to bracket the pressure root")
     end
@@ -101,8 +100,8 @@ function solve_riemann_ur(nL, pL, vL, nR, pR, vR; Γ = 5/3, tol = 1e-14, maxit =
     rshock = pstar > pR
 
     # ---- charge density on both sides of the contact ------------------------------------------
-    # smooth (rarefaction): n follows the entropy, s ∝ e^{1/Γ}  ⇒  n = n_a (e/e_a)^{1/Γ}
-    # shock: baryon flux continuity in the shock frame, n W (v - V_s) continuous
+    # Through a rarefaction n follows the entropy, s ∝ e^{1/Γ}, so n = n_a (e/e_a)^{1/Γ}.
+    # Through a shock the charge flux in the shock frame, n W (v - V_s), is continuous.
     nsL = if lshock
         Vs = shock_speed(pL, vL, pstar, vstar, Γ)
         nL * (W(vL) * (vL - Vs)) / (W(vstar) * (vstar - Vs))
@@ -128,7 +127,7 @@ end
 
 @inline W(v) = 1 / sqrt(1 - v^2)
 
-# T^{00} and T^{0x} for this system (no rest-mass term)
+# T^{00}, T^{0x} and T^{xx} for this system, without a rest-mass term
 @inline T00_ur(p, v, Γ) = -p + (p + e_of_p(p, Γ)) * W(v)^2
 @inline T0x_ur(p, v, Γ) =       (p + e_of_p(p, Γ)) * W(v)^2 * v
 @inline Txx_ur(p, v, Γ) =  p + (p + e_of_p(p, Γ)) * W(v)^2 * v^2

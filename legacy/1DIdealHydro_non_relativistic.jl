@@ -1,4 +1,4 @@
-# SUPERSEDED 2026-09-02 — see AUDIT.md D-1.  This file does NOT solve a hydrodynamic PDE.
+# SUPERSEDED 2026-09-02 — see docs/AUDIT.md D-1.  This file does NOT solve a hydrodynamic PDE.
 # `hydro_system!` sets du = -F(u), i.e. it drops the ∂_x of ∂_t U = -∂_x F(U): there is no grid and
 # no spatial derivative anywhere in the file.  The state it integrates is PRIMITIVE (ε, v, n) while
 # the fluxes are those of the CONSERVED variables, so even read as an ODE it is not the system it

@@ -1,5 +1,5 @@
 #!/usr/bin/env julia
-# run_all.jl — everything this repository can check, in one command.
+# run_all.jl: every check of this repository in one command.
 #
 #   julia run_all.jl            # tests + both benchmark batteries + defect reproductions
 #   julia run_all.jl --figures  # ...and regenerate every figure, and run the examples
@@ -39,7 +39,7 @@ stages = Stage[
 ]
 
 if FIGURES
-    for ex in sort(filter(f -> endswith(f, ".jl"), readdir(joinpath(ROOT, "examples"))))
+    for ex in sort(filter(f -> occursin(r"^\d\d_.*\.jl$", f), readdir(joinpath(ROOT, "examples"))))
         push!(stages, Stage("example $ex",
               `$JULIA --project=$(joinpath(ROOT,"examples")) $(joinpath(ROOT,"examples",ex))`))
     end

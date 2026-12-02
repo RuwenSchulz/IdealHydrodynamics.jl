@@ -21,55 +21,71 @@ All 32 exported names. In the REPL, `?name` gives the same text.
 FluidSystem
 ```
 
-Abstract supertype of the systems this package integrates: [`SRHD`](#srhd) and [`W1`](#w1). Both close on `p = (Γ-1) e` and share a flux and a set of Riemann solvers; they differ only in the conserved variables and hence in `cons2prim`, `prim2cons` and `wavespeeds`.
+Supertype of [`SRHD`](#srhd) and [`W1`](#w1). Both close on `p = (Γ-1) e` and share the flux and the Riemann solvers. They differ in the conserved variables, so in `cons2prim`, `prim2cons` and `wavespeeds`.
 
 ### `SRHD`
 
-Full special-relativistic system: `U = (T^{00}, T^{0x}, J^0)`.
+```julia
+SRHD(Γ = 5/3)
+```
+
+Special-relativistic hydrodynamics, `U = (T^{00}, T^{0x}, J^0)`.
 
 ### `W1`
 
-`W → 1` truncation of [`SRHD`](#srhd): `U = (e, (e+p)v, n)`. Hyperbolic only while `|v| < 1`.
+```julia
+W1(Γ = 5/3)
+```
+
+[`SRHD`](#srhd) with every Lorentz factor set to one, `U = (e, (e+p)v, n)`. Hyperbolic while `|v| < 1`. Its largest characteristic speed is `√Γ`, which exceeds the speed of light.
 
 ### `sound_speed`
 
-Sound speed. For `p = (Γ-1)e` this is a constant, `c_s = √(Γ-1)`, for both systems.
+```julia
+sound_speed(sys) -> c_s = √(Γ-1)
+```
 
 ## State conversion and fluxes
 
 ### `cons2prim`
 
 ```julia
-cons2prim(sys, U; check=true) -> SVector{3}  # (n, p, v)
+cons2prim(sys, U; check = true) -> SVector(n, p, v)
 ```
 
-Closed-form primitive recovery.
+Primitive variables from conserved ones, in closed form.
 
-For [`SRHD`](#srhd) write `x ≡ T^{00} + p`. From `T^{0x} = (T^{00}+p) v` and `(e+p)W² = x` one gets the quadratic
+For [`SRHD`](#srhd) let `x = T^{00} + p`. Then `T^{0x} = x v` and `(e+p)W² = x` give
 
 ```julia
-x² - Γ T^{00} x + (Γ-1) (T^{0x})² = 0,
+x² - Γ T^{00} x + (Γ-1) (T^{0x})² = 0.
 ```
 
-whose physical (larger) root gives `p = x - T^{00}`, `v = T^{0x}/x`, `n = J^0 √(1-v²)`. No iteration, no initial guess, no tolerance. A negative discriminant means the conserved state is outside the physical cone and is reported rather than smoothed over.
+The larger root gives `p = x - T^{00}`, `v = T^{0x}/x` and `n = J^0 √(1-v²)`.
+
+With `check = true` an unphysical state throws a [`ConsToPrimError`](#constoprimerror). With `check = false` the function never throws. It then clamps the discriminant at zero and `|v|` below one, and the result is only meant to keep a trial state finite.
 
 ### `prim2cons`
 
 ```julia
-prim2cons(sys, V) -> SVector{3}   with `V = (n, p, v)`.
+prim2cons(sys, V) -> U,   with V = (n, p, v)
 ```
 
 ### `primitives`
 
-Primitive fields `(n, p, v)` as three vectors, for plotting and error norms.
+```julia
+primitives(sys, U) -> (n, p, v)
+```
+
+The primitive variables of every cell as three vectors.
 
 ### `flux`
 
 ```julia
-flux(sys, U, V) -> SVector{3}
+flux(sys, U, V) -> F
 ```
 
-Physical flux. In terms of `(U₂, U₃, p, v)` the two systems share one expression, `F = (U₂, U₂ v + p, U₃ v)`: for [`SRHD`](#srhd) that is `(T^{x0}, T^{xx}, J^x)`, for [`W1`](#w1) `((e+p)v, p + (e+p)v², n v)`.
+Physical flux `F = (U₂, U₂ v + p, U₃ v)`. For [`SRHD`](#srhd) this is `(T^{x0}, T^{xx}, J^x)`, for [`W1`](#w1) it is `((e+p)v, p + (e+p)v², n v)`.
 
 ### `wavespeeds`
 
@@ -77,24 +93,33 @@ Physical flux. In terms of `(U₂, U₃, p, v)` the two systems share one expres
 wavespeeds(sys, V) -> (λ₋, λ₊)
 ```
 
-Eigenvalues of the flux Jacobian.
-
-  * [`SRHD`](#srhd): the relativistic velocity composition `λ_± = (v ± c_s)/(1 ± v c_s)`.
-  * [`W1`](#w1): `λ_± = v ± c_s √(1-v²)`. Dropping the Lorentz factors from the fluxes does NOT give back `v ± c_s`; the `√(1-v²)` survives. `test/runtests.jl` checks both against a numerical eigendecomposition of the Jacobian.
+Acoustic eigenvalues of the flux Jacobian. The third eigenvalue is `v`. For [`SRHD`](#srhd) `λ± = (v ± c_s)/(1 ± v c_s)`, for [`W1`](#w1) `λ± = v ± c_s √(1-v²)`.
 
 ### `max_signal_speed`
 
-Largest signal speed anywhere on the grid — over ALL cells, not the first two.
+```julia
+max_signal_speed(sys, U)
+```
+
+Largest `|λ±|` over all cells. Throws a [`ConsToPrimError`](#constoprimerror) if a cell is unphysical.
 
 ## Approximate Riemann solvers
 
 ### `rusanov_flux`
 
-Rusanov / local Lax–Friedrichs flux.
+```julia
+rusanov_flux(sys, UL, VL, UR, VR)
+```
+
+Rusanov (local Lax–Friedrichs) flux.
 
 ### `hll_flux`
 
-HLL flux with Davis wave-speed estimates.
+```julia
+hll_flux(sys, UL, VL, UR, VR)
+```
+
+HLL flux with the wave-speed estimates of Davis.
 
 ### `hllc_flux`
 
@@ -102,25 +127,32 @@ HLL flux with Davis wave-speed estimates.
 hllc_flux(sys, UL, VL, UR, VR)
 ```
 
-HLLC after Mignone & Bodo, MNRAS 364 (2005) 126. The contact speed `λ*` is the admissible root of
+HLLC flux of Mignone and Bodo, MNRAS 364 (2005) 126. With the HLL state `U` and flux `F`, the contact speed `λ*` is the root of
 
 ```julia
-F₁^{hll} λ*² - (U₁^{hll} + F₂^{hll}) λ* + U₂^{hll} = 0,
+F₁ λ*² - (U₁ + F₂) λ* + U₂ = 0
 ```
 
-using `U₂ = (U₁ + p) λ*` in the star region; `p* = -F₁^{hll} λ* + F₂^{hll}`. Resolves the contact (and hence the advected charge `n`) exactly — unlike Rusanov and HLL, which smear it.
+with `|λ*| < 1`, and `p* = F₂ - F₁ λ*`. HLLC resolves the contact, so it keeps the charge `n` sharp where HLL and Rusanov smear it.
 
 ## Characteristic structure
 
 ### `prim_jacobian`
 
 ```julia
-prim_jacobian(sys, V) -> SMatrix{3,3}
+prim_jacobian(sys, V) -> A
 ```
 
-The quasi-linear matrix `A` in `∂_t V + A ∂_x V = 0` for the PRIMITIVE variables `V = (n, p, v)`.
+The matrix `A` of `∂_t V + A ∂_x V = 0` for the primitive variables `V = (n, p, v)`.
 
-For [`SRHD`](#srhd) this comes from the covariant energy and Euler equations projected on `u^μ`, `∂_t p + v ∂_x p + Γ p W²(v ∂_t v + ∂_x v) = 0` and `w W²(∂_t v + v ∂_x v) + v ∂_t p + ∂_x p = 0`, solved for the time derivatives; the charge rides on top through `∂_t n + v ∂_x n + n W²(v ∂_t v + ∂_x v) = 0`. `test/runtests.jl` checks the result against a finite-difference Jacobian built from `cons2prim ∘ flux ∘ prim2cons`, so the algebra is verified rather than asserted.
+For [`SRHD`](#srhd) it follows from the energy and momentum equations projected on `u^μ`,
+
+```julia
+∂_t p + v ∂_x p + Γ p W² (v ∂_t v + ∂_x v) = 0,
+w W² (∂_t v + v ∂_x v) + v ∂_t p + ∂_x p = 0,
+```
+
+with `w = e + p`, and from `∂_t n + v ∂_x n + n W² (v ∂_t v + ∂_x v) = 0`.
 
 ### `eigenvectors`
 
@@ -128,9 +160,7 @@ For [`SRHD`](#srhd) this comes from the covariant energy and Euler equations pro
 eigenvectors(sys, V) -> (R, L)
 ```
 
-Right and left eigenvector matrices of [`prim_jacobian`](#prim_jacobian), columns of `R` ordered `(λ₀, λ₋, λ₊)` — the contact first, then the two acoustic fields. `L = R⁻¹`, so `L*A*R` is the diagonal of the wave speeds.
-
-The contact eigenvector is `(1,0,0)` for both systems: the charge does not enter `T^{μν}`, so a jump in `n` alone is a pure contact. The acoustic ones follow from the 2×2 `(p,v)` block, with the `n` component fixed by the first row.
+Right eigenvectors of [`prim_jacobian`](#prim_jacobian) as the columns of `R`, ordered `(λ₀, λ₋, λ₊)`, and `L = R⁻¹`. The contact eigenvector is `(1, 0, 0)` because the charge does not enter `T^{μν}`.
 
 ## Reconstruction
 
@@ -140,23 +170,36 @@ Slope limiters accepted by [`simulate`](#simulate) and [`limiter_function`](#lim
 
 ### `limiter_function`
 
-Map a limiter name onto its function. `:none` reproduces the first-order scheme exactly.
+```julia
+limiter_function(name) -> function
+```
+
+The limiter for `name ∈ LIMITERS`. `:none` gives the first-order scheme.
 
 ### `minmod`
 
 ```julia
-minmod(a, b)   /   minmod(a, b, c)
+minmod(a, b)
+minmod(a, b, c)
 ```
 
-The classical minmod limiter: zero if the arguments disagree in sign, otherwise the one of smallest magnitude. The most diffusive of the three, and the most robust.
+Zero if the arguments differ in sign, otherwise the one of smallest magnitude. The most diffusive of the three limiters.
 
 ### `mc`
 
-Monotonized-central limiter (Van Leer 1977). The least diffusive of the three, still TVD.
+```julia
+mc(a, b)
+```
+
+Monotonized central limiter of van Leer (1977). The least diffusive of the three.
 
 ### `vanleer`
 
-Van Leer's harmonic limiter — smooth, so it does not clip smooth extrema as hard as minmod.
+```julia
+vanleer(a, b)
+```
+
+Harmonic limiter of van Leer, `2ab/(a+b)`. Smooth, so it clips smooth extrema less than minmod.
 
 ## Grids, initial data, boundaries
 
@@ -166,7 +209,7 @@ Van Leer's harmonic limiter — smooth, so it does not clip smooth extrema as ha
 Grid(Nx; L = 1.0, x0 = 0.0, dx = L/Nx)
 ```
 
-Uniform cell-centred grid of `Nx` cells. Columns `1` and `Nx` of a state array are ghost cells filled by [`apply_bc!`](#apply_bc), so `Nx-2` cells are real. For periodic runs use [`periodic_grid`](#periodic_grid) instead, which sizes `dx` so the real cells tile the period.
+Uniform grid of `Nx` cells with centres `x`. Columns `1` and `Nx` of a state array are ghost cells that [`apply_bc!`](#apply_bc) fills, so `Nx-2` cells are evolved. For periodic runs use [`periodic_grid`](#periodic_grid).
 
 ### `periodic_grid`
 
@@ -174,13 +217,17 @@ Uniform cell-centred grid of `Nx` cells. Columns `1` and `Nx` of a state array a
 periodic_grid(Nreal; L = 1.0)
 ```
 
-Grid for a run with `bc = :periodic`, carrying `Nreal` real cells that tile `[0, L)` plus one ghost cell at each end (so `Nx = Nreal + 2`, and cells `2:Nx-1` are the real ones).
+Grid for `bc = :periodic` whose `Nreal` evolved cells tile `[0, L)`, plus one ghost cell at each end.
 
-Needed because `Grid(Nx)` divides `L` by the TOTAL cell count. Under a periodic wrap cells 1 and `Nx` are copies of `Nx-1` and `2`, so the physical period is `(Nx-2)·Δx = L(Nx-2)/Nx` — which DEPENDS ON Nx. A convergence study built on `Grid(Nx)` with periodic boundaries therefore solves a slightly different problem at every resolution: at Nx=100 the period is 0.98 L, at Nx=800 it is 0.9975 L. Small, but it is an O(1/Nx) inconsistency sitting underneath a measurement of an O(1/Nx) error. Use this constructor for periodic problems.
+`Grid(Nx)` divides `L` by all `Nx` cells, ghosts included, so its periodic length is `L (Nx-2)/Nx` and changes with resolution. Use this constructor for convergence studies.
 
 ### `riemann_ic`
 
-Riemann initial data on `grid`, discontinuity at `xd`; states given as `(n, p, v)`.
+```julia
+riemann_ic(sys, grid, left, right; xd = 0.5)
+```
+
+Riemann initial data with the jump at `xd`. `left` and `right` are `(n, p, v)`.
 
 ### `apply_bc!`
 
@@ -188,56 +235,71 @@ Riemann initial data on `grid`, discontinuity at `xd`; states given as `(n, p, v
 apply_bc!(U, bc)
 ```
 
-Fill the two ghost cells (columns `1` and `Nx`) in place.
+Fill the ghost cells, columns `1` and `Nx`, in place.
 
-  * `:outflow` — zero gradient, the right choice for a shock tube;
-  * `:periodic` — wrap, so column 1 copies `Nx-1` and column `Nx` copies `2`. Pair it with [`periodic_grid`](#periodic_grid), whose real cells tile the period exactly;
-  * `:fixed` — leave them alone, which freezes the edge values (what the pre-0.2 scripts did implicitly).
+  * `:outflow` copies the neighbouring cell (zero gradient).
+  * `:periodic` copies column `Nx-1` into column 1 and column 2 into column `Nx`. Use it with [`periodic_grid`](#periodic_grid).
+  * `:fixed` leaves the ghost cells as they are.
 
 ## Running a simulation
 
 ### `simulate`
 
 ```julia
-simulate(sys, grid, U0; solver, integrator, limiter, limiter_space, CFL, t_final, bc,
-         snapshot_times, maxsteps, safeguard)
+simulate(sys, grid, U0; solver = hll_flux, integrator = :ssprk2, limiter = :mc,
+         limiter_space = :characteristic, CFL = 0.4, t_final = 0.2, bc = :outflow,
+         snapshot_times = Float64[], maxsteps = 2_000_000, safeguard = true)
 ```
 
-Advance `U0` to `t_final` under an SSP integrator with a CFL-limited step. Returns a named tuple `(t, U, steps, nrhs, snapshots, nfallback, nreduce)`; `snapshots` holds `(t, U)` at the requested times, sorted, each landed on exactly. A requested `0` is the initial state, duplicates are taken once, times past `t_final` are not reached, and a negative time is an `ArgumentError`. `nfallback` counts step retries with troubled cells dropped to first order and `nreduce` the retries at halved `dt`. `limiter_space` is `:characteristic` (default) or `:primitive`. A run that hits `maxsteps` returns early with a warning, `t < t_final`.
+Evolve `U0` to `t_final` with the time step `CFL Δx / max|λ|`.
 
-`safeguard = false` turns off the a-posteriori admissibility retry, exposing the bare scheme — useful for measuring where the underlying method actually fails (bench B6), not for production.
+Returns a named tuple `(t, U, steps, nrhs, snapshots, nfallback, nreduce)`.
 
-`limiter` defaults to `:mc`, which with the default `:ssprk2` gives a second-order scheme. Pass `limiter = :none` for the plain first-order scheme; `(:none, :euler)` reproduces the original scripts exactly. The measured stability boundaries (bench B6) are CFL 1.00 for `:none` + `:euler` — the theoretical value — and 1.05–1.20 for the MUSCL combinations, but accuracy degrades towards the limit as the reconstruction guard drops cells back to first order, hence the default 0.4.
+  * `snapshots` holds `(t, U)` at the requested times, each reached exactly. A time `0` gives the initial state, and times past `t_final` are not reached.
+  * `nrhs` counts the calls of [`hydro_rhs!`](#hydro_rhs).
+  * `nfallback` and `nreduce` count the repeated steps of the safeguard.
+
+`limiter = :none` gives the first-order scheme. A limiter needs `:ssprk2` or `:ssprk3`, with forward Euler it is unstable. `limiter_space` is `:characteristic` or `:primitive`. The second is about 1.5 times faster but overshoots at strong shocks.
+
+**Safeguard.** After each step every cell is checked with [`cell_admissible`](#cell_admissible). If one fails, the step is repeated from the old state with zero slopes in the failed cells and their neighbours. If the step still fails without new cells to mark, it is repeated with half the time step. Every attempt is conservative. `safeguard = false` turns this off.
+
+A run that reaches `maxsteps` warns and returns with `t < t_final`.
 
 ### `hydro_rhs!`
 
 ```julia
-hydro_rhs!(dU, U, sys, grid, solver, ws; bc=:outflow, limiter=:none)
+hydro_rhs!(dU, U, sys, grid, solver, ws; bc = :outflow, limiter = noslope, charwise = false)
+hydro_rhs!(dU, U, sys, grid, solver; bc = :outflow, limiter = :none, charwise = false)
 ```
 
-Semi-discrete right-hand side `dU = -(F_{i+1/2} - F_{i-1/2})/Δx`.
+Semi-discrete right-hand side, `dU_i = -(F_{i+1/2} - F_{i-1/2})/Δx`.
 
-With `limiter = :none` the data is piecewise constant and the scheme is first-order in space. Any other limiter switches on MUSCL reconstruction: primitive variables are given a limited slope, `V^L_{i+1/2} = V_i + S_i/2` and `V^R_{i+1/2} = V_{i+1} - S_{i+1}/2`, which is second-order in smooth regions when paired with `:ssprk2` or `:ssprk3`. A cell whose reconstructed edge states would leave the physical cone (`n ≤ 0`, `p ≤ 0` or `|v| ≥ 1`) has its slope dropped to zero, so reconstruction can never manufacture an unphysical state; the flux stays single-valued at every face, so the scheme is conservative either way.
+The first method takes a [`Workspace`](#workspace) and a limiter function and allocates nothing. The second takes a limiter name and allocates its own workspace.
 
-EVERY entry of `dU` is written, including the edge cells (they get the boundary-condition rule) — an in-place ODE right-hand side that leaves entries untouched hands the integrator whatever was in that memory.
+With `noslope` (`:none`) the scheme is first order in space. Any other limiter reconstructs the primitive variables linearly in each cell, `V_{i±1/2} = V_i ± S_i/2`, which is second order in smooth regions. With `charwise = true` the slopes are limited in characteristic variables. A slope that would take an edge value out of the physical range is set to zero.
 
-Convenience method that allocates its own workspace — for one-off calls, not for a time loop.
+Every entry of `dU` is written. The ghost cells get the rule of the boundary condition.
 
 ### `Workspace`
 
 ```julia
 Workspace(Nx)
+Workspace(grid)
 ```
 
-Scratch for [`hydro_rhs!`](#hydro_rhs): cell primitives and limited slopes. Allocating these once and reusing them keeps the right-hand side allocation-free.
+Scratch arrays for [`hydro_rhs!`](#hydro_rhs). They hold the primitive variables and the limited slopes of every cell, and the cells whose slope is forced to zero. With a workspace the right-hand side does not allocate.
 
 ### `cfl_dt`
 
-CFL-limited step, clipped so the run lands exactly on `t_final`.
+```julia
+cfl_dt(sys, U, grid, CFL, t, t_final)
+```
+
+`CFL Δx / max|λ|`, cut so that the step does not pass `t_final`.
 
 ### `INTEGRATORS`
 
-Time integrators accepted by [`simulate`](#simulate). MUSCL requires one of the two SSP schemes.
+Time integrators accepted by [`simulate`](#simulate). These are forward Euler and the SSP Runge–Kutta schemes of order two and three.
 
 ## Admissibility
 
@@ -247,7 +309,7 @@ Time integrators accepted by [`simulate`](#simulate). MUSCL requires one of the 
 ConsToPrimError(msg, U)
 ```
 
-Raised by [`cons2prim`](#cons2prim) when the conserved state `U` lies outside the physical cone — a negative discriminant, a non-positive pressure, or `|v| ≥ 1`. Reported rather than clamped so that a defective state is visible instead of plausible; pass `check = false` for the total (clamping) branch, which [`hydro_rhs!`](#hydro_rhs) uses on trial stage states.
+Thrown by [`cons2prim`](#cons2prim) when the conserved state `U` has no physical primitive state. The state is reported, not clamped.
 
 ### `is_admissible`
 
@@ -255,7 +317,7 @@ Raised by [`cons2prim`](#cons2prim) when the conserved state `U` lies outside th
 is_admissible(sys, U) -> Bool
 ```
 
-Whether every cell of `U` lies inside the physical cone: `n > 0`, `p > 0`, `|v| < 1` and, for [`SRHD`](#srhd), a non-negative discriminant. Used by [`simulate`](#simulate) to detect a step that has to be redone more diffusively.
+Whether every cell of `U` passes [`cell_admissible`](#cell_admissible).
 
 ### `cell_admissible`
 
@@ -263,7 +325,7 @@ Whether every cell of `U` lies inside the physical cone: `n > 0`, `p > 0`, `|v| 
 cell_admissible(sys, U) -> Bool
 ```
 
-Whether the single conserved state `U` is inside the physical cone. MUST mirror the `check = true` branch of [`cons2prim`](#cons2prim) exactly, and `test/runtests.jl` checks that it does on 20 000 states sampled deliberately outside the cone.
+Whether the conserved state `U` is physical, i.e. [`cons2prim`](#cons2prim) accepts it, the result is finite and `n > 0`.
 
 ---
 

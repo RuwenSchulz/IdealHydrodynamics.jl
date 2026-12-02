@@ -1,76 +1,57 @@
 #!/usr/bin/env julia
-# 03_srhd_vs_w1.jl — the two systems side by side, and why the distinction is not cosmetic.
+# 03_srhd_vs_w1.jl: special-relativistic hydrodynamics and its W → 1 truncation.
 #
 #   julia --project=examples examples/03_srhd_vs_w1.jl
 #
-# `W1` is the relativistic system with every Lorentz factor set to one — the model the repository's
-# `legacy/1p1DIdealHydro_non_relativistic.jl` integrates.  It is a perfectly good hyperbolic system
-# and this package solves it correctly.  It is simply not an approximation to `SRHD`: it converges
-# to a different answer, and it is not causal.  Writes examples/figures/srhd_vs_w1_detail.png.
+# W1 drops every Lorentz factor from the conserved variables. It is a hyperbolic system of its own
+# and the package solves it correctly, but it is not an approximation of SRHD. Its signals can be
+# faster than light, and on the same initial data it converges to a different solution.
+# Writes examples/figures/03_srhd_vs_w1.png.
 
-using IdealHydrodynamics, Printf
-include(joinpath(@__DIR__, "..", "bench", "exact_riemann_ur.jl")); using .ExactRiemannUR
-include(joinpath(@__DIR__, "..", "bench", "exact_riemann_w1.jl")); using .ExactRiemannW1
-
-ENV["GKSwstype"] = "100"
-using Plots
-gr(); default(framestyle = :box, grid = true, lw = 2, dpi = 150, legend = :best,
-              titlefontsize = 10, guidefontsize = 9,
-              left_margin = 7Plots.mm, bottom_margin = 6Plots.mm)
+using IdealHydrodynamics, StaticArrays, Printf
+include(joinpath(@__DIR__, "plot_style.jl"))
 
 const Γ = 5/3
-const L = (1.0, 1.0, 0.0); const R = (1.0, 0.1, 0.0); const TEND = 0.35
+const L, R, TEND = (1.0, 1.0, 0.0), (1.0, 0.1, 0.0), 0.35
 
-println("Characteristic speeds")
-@printf("  SRHD : λ_± = (v ± c_s)/(1 ± v c_s)      max|λ| = 1 by construction\n")
-@printf("  W1   : λ_± = v ± c_s√(1-v²)            max|λ| = √Γ = %.6f  (at v = 1/√Γ)\n",
-        sqrt(Γ))
-println("\n  Γ        W1 max|λ|     causal?")
-for γ in (4/3, 1.4, 1.5, 5/3, 2.0)
-    m = sqrt(γ)
-    @printf("  %.4f   %9.6f     %s\n", γ, m, m <= 1 + 1e-12 ? "yes" : "NO")
-end
-println("  ⇒ the truncation is acausal for every Γ > 1, Γ = 4/3 included.\n")
+# ---- characteristic speeds ------------------------------------------------------------------
+vs = range(-0.999, 0.999; length = 801)
+λsrhd = [last(wavespeeds(SRHD(Γ), SVector(1.0, 1.0, v))) for v in vs]
+λw1   = [last(wavespeeds(W1(Γ),   SVector(1.0, 1.0, v))) for v in vs]
+@printf("largest signal speed   SRHD %.4f   W1 %.4f = √Γ at v = 1/√Γ\n", maximum(λsrhd), maximum(λw1))
 
+# ---- the same shock tube in both systems ----------------------------------------------------
 exs = solve_riemann_ur(L..., R...; Γ)
 exw = solve_riemann_w1(L..., R...; Γ)
-@printf("Sod-type problem (1,1,0) | (1,0.1,0) at Γ = %.4f\n", Γ)
-@printf("  SRHD exact : p* = %.8f   v* = %.8f   shock at ξ = %+.6f\n",
-        exs.pstar, exs.vstar, exs.ξ[5])
-@printf("  W1   exact : p* = %.8f   v* = %.8f   shock at ξ = %+.6f   ← faster than light\n",
-        exw.pstar, exw.vstar, exw.ξ[4])
-@printf("  ⇒ star pressure differs by %.1f%%\n\n", 100 * (exw.pstar - exs.pstar) / exs.pstar)
+@printf("\nexact p* = %.5f (SRHD) and %.5f (W1), shock speed %.4f and %.4f\n\n",
+        exs.pstar, exw.pstar, exs.ξ[5], exw.ξ[4])
 
-println("Each system's numerics against its OWN exact solution (HLLC + mc, SSPRK2, CFL 0.3):")
-println("  system   Nx     L1(p) vs own exact     L1(p) vs the OTHER system's exact")
-l1(a, b) = sum(abs.(a .- b)) / length(a) / (sum(abs.(b)) / length(b))
-curves = Dict{String,Any}()
-for (sys, tag) in ((SRHD(Γ), "SRHD"), (W1(Γ), "W1  "))
-    for Nx in (400, 1600)
-        g = Grid(Nx)
-        r = simulate(sys, g, riemann_ic(sys, g, L, R); solver = hllc_flux, integrator = :ssprk2,
-                     limiter = :mc, CFL = 0.3, t_final = TEND)
-        _, p, _ = primitives(sys, r.U)
-        ξ = (g.x .- 0.5) ./ r.t
-        _, pown, _   = sys isa SRHD ? sample_riemann_ur(exs, ξ) : sample_riemann_w1(exw, ξ)
-        _, pother, _ = sys isa SRHD ? sample_riemann_w1(exw, ξ) : sample_riemann_ur(exs, ξ)
-        @printf("  %-7s %5d   %18.4e   %26.4e\n", tag, Nx, l1(p, pown), l1(p, pother))
-        Nx == 1600 && (curves[strip(tag)] = (g.x, p, pown))
-    end
+l1(a, b) = sum(abs, a .- b) / sum(abs, b)
+@printf("%-6s %6s %16s %16s\n", "system", "Nx", "L1 vs own exact", "L1 vs the other")
+curves = Dict()
+for sys in (SRHD(Γ), W1(Γ)), Nx in (400, 1600)
+    g = Grid(Nx)
+    r = simulate(sys, g, riemann_ic(sys, g, L, R); solver = hllc_flux, limiter = :mc, CFL = 0.3,
+                 t_final = TEND)
+    _, p, _ = primitives(sys, r.U)
+    ξ = (g.x .- 0.5) ./ r.t
+    ps, pw = sample_riemann_ur(exs, ξ)[2], sample_riemann_w1(exw, ξ)[2]
+    own, other = sys isa SRHD ? (ps, pw) : (pw, ps)
+    @printf("%-6s %6d %16.2e %16.2e\n", sys isa SRHD ? "SRHD" : "W1", Nx, l1(p, own), l1(p, other))
+    Nx == 400 && (curves[typeof(sys)] = (g.x, p, ps, pw))
 end
-println("\n  Both converge — each to its own system.  Neither converges to the other.")
+println("\nEach system converges to its own exact solution, not to the other one.")
 
-FIG = joinpath(@__DIR__, "figures"); isdir(FIG) || mkpath(FIG)
-x = curves["SRHD"][1]
-pl = plot(; xlabel = "x", ylabel = "p", size = (950, 560),
-          title = "Sod-type problem at t = $TEND: SRHD vs the W→1 truncation")
-plot!(pl, x, curves["SRHD"][3]; label = @sprintf("SRHD exact   (p* = %.4f)", exs.pstar),
-      color = :black, lw = 2.6)
-plot!(pl, x, curves["W1"][3];   label = @sprintf("W1 exact     (p* = %.4f, shock at %.3f c)",
-                                                 exw.pstar, exw.ξ[4]), color = :firebrick, lw = 2.6)
-plot!(pl, x, curves["SRHD"][2]; label = "SRHD numerics, Nx=1600", color = :steelblue,
-      ls = :dash, lw = 1.7)
-plot!(pl, x, curves["W1"][2];   label = "W1 numerics, Nx=1600", color = :darkorange,
-      ls = :dash, lw = 1.7)
-savefig(pl, joinpath(FIG, "srhd_vs_w1_detail.png"))
-println("wrote examples/figures/srhd_vs_w1_detail.png")
+# ---- figure ---------------------------------------------------------------------------------
+a = plot(vs, λsrhd; color = BLUE, label = "SRHD", xlabel = L"v", ylabel = L"\lambda_+",
+         legend = :bottomright, ylims = (-0.25, 1.35))
+plot!(a, vs, λw1; color = GOLD, label = "W1")
+hline!(a, [1.0]; color = BLACK, ls = :dash, lw = 1.4, label = "speed of light")
+
+x, psim, ps, pw = curves[SRHD]
+_, pwsim, _, _ = curves[W1]
+b = plot(x, ps; color = BLACK, label = "SRHD exact", xlabel = L"x", ylabel = L"p", legend = :topright)
+plot!(b, x, pw; color = BLACK, ls = :dash, label = "W1 exact")
+scatter!(b, thin(x, 3), thin(psim, 3); color = BLUE, label = "SRHD, Nx = 400")
+scatter!(b, thin(x, 3), thin(pwsim, 3); color = GOLD, label = "W1, Nx = 400")
+save_panels(joinpath(FIGDIR, "03_srhd_vs_w1.png"), a, b)

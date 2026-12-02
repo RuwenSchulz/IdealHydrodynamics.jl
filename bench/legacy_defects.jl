@@ -1,14 +1,14 @@
 #!/usr/bin/env julia
-# legacy_defects.jl — runnable reproductions of the defects found in the pre-0.2 scripts
-# (`1DIdealHydro_non_relativistic.jl`, `1p1DIdealHydro_non_relativistic.jl`,
-#  `1p1DIdealHydro_relativistic.jl` at commit 88eb473 — they live in `legacy/` now, fixed in
-#  place; the line numbers below are the originals).  See AUDIT.md for the full list.
+# Runnable reproductions of the defects in the original scripts 1DIdealHydro_non_relativistic.jl,
+# 1p1DIdealHydro_non_relativistic.jl and 1p1DIdealHydro_relativistic.jl (commit 88eb473). The
+# scripts are in legacy/, fixed in place, and the line numbers below refer to the originals.
+# docs/AUDIT.md has the full list.
 #
 #   julia --project=bench bench/legacy_defects.jl
 #
-# The defective expressions are transcribed here verbatim, with file:line citations, rather than
-# `include`d — so that this file keeps working as the record after the scripts themselves are
-# fixed.  Each block prints a MEASUREMENT, not an opinion.
+# The defective expressions are copied here verbatim with file:line citations instead of being
+# included, so this file still reproduces each defect although the scripts are fixed. Each block
+# prints a measurement.
 
 using Printf, Random, StaticArrays
 using IdealHydrodynamics
@@ -19,12 +19,12 @@ banner(id, title) = (println(); println("─"^94);
 # ==========================================================================================
 banner("R-2", "compute_dt sees only 2 of Nx cells  (legacy/1p1DIdealHydro_relativistic.jl:262-263)")
 # ==========================================================================================
-# Source:
+# The legacy source reads
 #     λ_plus, λ_minus = relativistic_wave_speeds.(v, cs)
 #     Smax = maximum(max.(abs.(λ_plus), abs.(λ_minus)))
-# `relativistic_wave_speeds` returns a TUPLE, so broadcasting it over an Nx-vector produces a
-# Vector{NTuple{2}}.  Destructuring that vector into two names does not split the two speed
-# arrays — it binds λ_plus to element 1 and λ_minus to element 2, i.e. to CELLS 1 AND 2.
+# `relativistic_wave_speeds` returns a tuple, so broadcasting it over an Nx-vector gives a
+# Vector{NTuple{2}}. Destructuring that vector into two names binds λ_plus to its first element
+# and λ_minus to its second, which are the speeds of cells 1 and 2.
 let
     rws(v, cs) = ((v + cs)/(1 + v*cs), (v - cs)/(1 - v*cs))
     v  = [0.0, 0.0, 0.0, 0.90, -0.95, 0.30]        # cells 4 and 5 carry the fast flow
@@ -46,12 +46,13 @@ end
 # ==========================================================================================
 banner("R-5", "the recorded time is not the time integrated  (…relativistic.jl:301-311)")
 # ==========================================================================================
-# Source:  Q1,Q2,Q3 = first_order_euler_time_step(Q1,Q2,Q3, dx, dt)   # step taken with dt_old
-#          push!(result[1], t)                                        # timestamp written
-#          dt = compute_dt(...)                                       # dt_new
-#          t += dt                                                    # advanced by dt_NEW
-# so every snapshot is labelled with the time BEFORE its own step, and the clock accumulates a
-# step it never took.  There is also no `min(dt, t_final - t)` clip.
+# The legacy source reads
+#     Q1,Q2,Q3 = first_order_euler_time_step(Q1,Q2,Q3, dx, dt)   # step taken with the old dt
+#     push!(result[1], t)                                        # timestamp written
+#     dt = compute_dt(...)                                       # the new dt
+#     t += dt                                                    # clock advanced by the new dt
+# so every snapshot carries the time before its own step, and the clock counts a step it never
+# took. There is also no `min(dt, t_final - t)` clip.
 let
     dts_used = Float64[]; t = 0.0; dt = 0.001; t_final = 0.2
     # dt sequence reproduced from the measured Nx=60 run of the legacy solver
@@ -59,9 +60,9 @@ let
     k = 0
     while t < t_final
         k += 1
-        push!(dts_used, dt)                 # the step actually taken
-        dt = seq[min(k, end)]               # compute_dt for the NEXT step
-        t += dt                             # ...but the clock advances by it NOW
+        push!(dts_used, dt)                 # the step taken
+        dt = seq[min(k, end)]               # compute_dt for the next step
+        t += dt                             # but the clock advances by it now
     end
     @printf("  loop variable t at exit        = %.6f\n", t)
     @printf("  Σ dt actually integrated       = %.6f\n", sum(dts_used))
@@ -74,14 +75,14 @@ end
 # ==========================================================================================
 banner("R-3 / N-2", "the in-place ODE right-hand side leaves 6 entries of du unwritten")
 # ==========================================================================================
-# Source (both files):  `for i in 2:Nx-1  … du[i] = …` — indices 1, Nx, Nx+1, 2Nx, 2Nx+1, 3Nx
-# are never assigned.  OrdinaryDiffEq allocates `du` with `similar(u)`, so their contents are
-# whatever was in that memory.  Today they usually come back zero (fresh pages are zeroed) and
-# the defect reads as a silently-frozen boundary; it is not guaranteed to.
+# Both files loop `for i in 2:Nx-1  … du[i] = …`, so indices 1, Nx, Nx+1, 2Nx, 2Nx+1 and 3Nx
+# are never assigned. OrdinaryDiffEq allocates `du` with `similar(u)`, so these entries hold
+# whatever was in that memory. Fresh pages are usually zeroed, and then the defect shows as a
+# frozen boundary cell, but nothing guarantees the zeros.
 let
     Nx = 8
     du = Vector{Float64}(undef, 3Nx)
-    fill!(du, NaN)                              # a `similar` that happened to hand back dirt
+    fill!(du, NaN)                              # a `similar` that returned garbage
     for i in 2:Nx-1                             # ← the source loop
         du[i] = 0.0; du[Nx+i] = 0.0; du[2Nx+i] = 0.0
     end
@@ -96,10 +97,10 @@ end
 # ==========================================================================================
 banner("N-1", "the wave-speed estimate is not the characteristic speed of the system solved")
 # ==========================================================================================
-# Source (legacy/1p1DIdealHydro_non_relativistic.jl:90-91, 119-120):  cL = sqrt(gamma * PL / nL)
-# That is the ideal-gas sound speed of the compressible Euler equations.  The system the file
-# actually integrates is  U = (e, (e+p)v, n)  with  p = (Γ-1)e, whose flux Jacobian has
-# eigenvalues  λ_± = v ± √(Γ-1)·√(1-v²)  and does not involve n at all — n is advected.
+# legacy/1p1DIdealHydro_non_relativistic.jl:90-91 and 119-120 use cL = sqrt(gamma * PL / nL),
+# the ideal-gas sound speed of the compressible Euler equations. The file integrates
+# U = (e, (e+p)v, n) with p = (Γ-1)e, whose flux Jacobian has the eigenvalues
+# λ_± = v ± √(Γ-1)·√(1-v²). They do not involve n, which is only advected.
 let
     Γ = 5/3; λ = sqrt(Γ - 1)
     println("  legacy c = √(ΓP/n)                 true |λ|max at v=0 = √(Γ-1) = 0.816497")
@@ -113,7 +114,7 @@ let
     println("\n  Consequence, measured. Rusanov's dissipation coefficient a must satisfy the von")
     println("  Neumann condition a ≥ λ²Δt/Δx, i.e. dt ≤ dt* = a·Δx/λ².  Broadband 1e-8 seed,")
     println("  background P=1, evolved to t=0.5 with the legacy fixed-dt loop:")
-    # transcription of the legacy flux + Rusanov + first_order_euler!
+    # copies of the legacy flux, Rusanov flux and first_order_euler!
     prim(e,n,Q,g) = (n, (g-1)*e, Q/max(g*e, 1e-12))
     fl(e,n,Q,g) = (nn = prim(e,n,Q,g); (nn[3]*e + nn[2]*nn[3], n*nn[3],
                                         nn[2]*(1+nn[3]^2) + e*nn[3]^2))
@@ -177,11 +178,11 @@ println("""
 # ==========================================================================================
 banner("R-4", "cost of the Levenberg–Marquardt primitive inversion vs the closed form")
 # ==========================================================================================
-# `primitive_from_conserved` (…relativistic.jl, pre-0.2) set up a 3N-dimensional least-squares
-# problem with a fixed initial guess and called LevenbergMarquardt — once per Riemann state, i.e.
-# twice per interface per stage.  For p = (Γ-1)e the inversion is a QUADRATIC (src/…jl:cons2prim),
-# and the script now uses it too (`primitive_from_conserved_lsq` retains the old route; the two
-# agree to 5e-14).
+# The original `primitive_from_conserved` in 1p1DIdealHydro_relativistic.jl set up a
+# 3N-dimensional least-squares problem with a fixed initial guess and called LevenbergMarquardt
+# once per Riemann state, twice per interface per stage. For p = (Γ-1)e the inversion is a
+# quadratic (cons2prim in src/). The legacy script now uses it, and
+# `primitive_from_conserved_lsq` keeps the old route. The two agree to 5e-14.
 let sys = SRHD(5/3)
     NS = 4096; rng = 12345
     lcg() = (rng = (1103515245*rng + 12345) % 2147483648; rng/2147483648)
@@ -240,8 +241,7 @@ println("""
 # ==========================================================================================
 banner("N-1b", "and the W→1 model is not merely inaccurate — it is acausal")
 # ==========================================================================================
-# Corrected 2026-11-06: this block printed 2√(Γ-1)/√Γ at v = √(Γ-1)/√Γ and "causal only for
-# Γ ≤ 4/3"; the stationarity condition gives v = 1/√Γ and the maximum √Γ (AUDIT.md N-1b).
+# Setting d/dv [v + √(Γ-1)√(1-v²)] = 0 gives v = 1/√Γ and the maximum √Γ (N-1b in docs/AUDIT.md).
 let
     println("  Max characteristic speed of U = (e, Γev, n):  max over v of  v + √(Γ-1)√(1-v²)")
     println("  attained at v = 1/√Γ, giving √Γ.\n")
@@ -253,7 +253,7 @@ let
     println("\n  W1 is acausal for every Γ > 1, Γ = 4/3 included.  At the scripts' Γ = 5/3 the bound is")
     println("  1.290994 c, and this is not a corner case: the exact W1 solution of the shipped Sod")
     println("  problem has its SHOCK travelling at 1.105308 c (the relativistic answer is 0.906159).")
-    println("  See bench/exact_riemann_w1.jl and AUDIT.md N-1b.")
+    println("  See bench/exact_riemann_w1.jl and docs/AUDIT.md N-1b.")
 end
 
 # ==========================================================================================
@@ -273,5 +273,5 @@ println("""
 
 println()
 println("─"^94)
-println("All reproductions above are measurements taken by this script. AUDIT.md carries the")
+println("All reproductions above are measurements taken by this script. docs/AUDIT.md carries the")
 println("full list, including the defects that are static (naming, dead code, packaging).")

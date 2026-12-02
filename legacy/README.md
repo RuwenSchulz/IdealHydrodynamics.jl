@@ -2,7 +2,7 @@
 
 These four files are the repository as it stood at commit `88eb473`, before `src/` existed. They
 are kept, and they are kept **runnable**, because they are the record of how the package started
-and because [`../AUDIT.md`](../AUDIT.md) cites them line by line.
+and because [`../docs/AUDIT.md`](../docs/AUDIT.md) cites them line by line.
 
 They are not frozen: every defect the audit found has been fixed here in place, each one marked
 `FIX 2026-09-02` at the site with the measurement that justified it. What is preserved is their

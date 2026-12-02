@@ -1,65 +1,68 @@
 # Examples
 
-Six runnable programs, in the order they are worth reading. Each is self-contained and prints its
-own numbers; the ones that draw write into `examples/figures/`.
-
-On a fresh clone, point the examples environment at the package once:
+Six short programs. Each prints its results and draws one figure into `examples/figures/`.
 
 ```sh
-julia --project=examples -e 'using Pkg; Pkg.develop(path=".."); Pkg.instantiate()'
+julia --project=examples -e 'using Pkg; Pkg.develop(path = "."); Pkg.instantiate()'   # once
+julia --project=examples examples/01_quickstart.jl
 ```
 
-then
+The examples need `Plots` and `LaTeXStrings`. [`plot_style.jl`](plot_style.jl) holds the common
+style and loads the exact Riemann solvers from `bench/`. Exact solutions are black lines and
+numerical results are coloured.
 
-```sh
-julia --project=examples examples/01_quickstart.jl        # …and so on
-julia run_all.jl --figures                                # or run all six at once
-```
+| example | content |
+|---|---|
+| [01 quick start](01_quickstart.jl) | the shock tube of Sod, against its exact solution |
+| [02 gallery](02_shock_tube_gallery.jl) | five Riemann problems, from Sod to a collision at $`W = 22`$ |
+| [03 SRHD and W1](03_srhd_vs_w1.jl) | the relativistic system and its $`W \to 1`$ truncation |
+| [04 own initial data](04_custom_initial_data.jl) | a pressure pulse, snapshots, and `hydro_rhs!` in your own loop |
+| [05 choosing a scheme](05_choosing_a_scheme.jl) | error and cost of every solver, limiter and integrator |
+| [06 near vacuum](06_safeguard_in_action.jl) | two streams that move apart, and the safeguard |
 
-(`run_all.jl` does that instantiation for you if it has not been done.)
+## 01 quick start
 
-| | what it shows | writes |
-|---|---|---|
-| [`01_quickstart.jl`](01_quickstart.jl) | the whole API in 20 lines: set up a system, a grid and Riemann data, run, read off primitives, check conservation | — |
-| [`02_shock_tube_gallery.jl`](02_shock_tube_gallery.jl) | the five canonical 1-D relativistic Riemann problems — Sod, a 10³ blast, a two-shock collision, a double rarefaction, and an ultrarelativistic collision at W = 22 — each overlaid on its **exact** solution | `figures/gallery.png` |
-| [`03_srhd_vs_w1.jl`](03_srhd_vs_w1.jl) | the two systems side by side. Both converge; each to its own exact solution; the two answers are 30% apart, and `W1`'s shock is superluminal | `figures/srhd_vs_w1_detail.png` |
-| [`04_custom_initial_data.jl`](04_custom_initial_data.jl) | your own initial data, `snapshot_times`, and driving `hydro_rhs!` directly with a `Workspace` (allocation-free, so it drops into any integrator) | `figures/pulse_evolution.png` |
-| [`05_choosing_a_scheme.jl`](05_choosing_a_scheme.jl) | every solver × limiter × integrator scored against the exact solution and timed, so the defaults are a choice rather than a habit | `figures/scheme_tradeoff.png` |
-| [`06_safeguard_in_action.jl`](06_safeguard_in_action.jl) | the edge of the physical cone: a closed-form vacuum law, what the a-posteriori safeguard costs, and what happens with `safeguard = false` | — |
+The shock tube of Sod with HLLC, the mc limiter and SSPRK2 on 400 cells.
 
-## What `02` prints, and draws
+<p align="center"><img src="figures/01_sod.png" alt="Sod shock tube" width="100%"></p>
 
-```
-problem                                       exact p*    exact v*       L1(p)    waves f.back
-------------------------------------------------------------------------------------------------
-Sod  —  rarefaction | contact | shock          0.31587   +0.511358   1.997e-03    R|C|S      0
-blast  —  pressure ratio 10³                    31.123   +0.935391   1.692e-03    R|C|S      0
-collision  —  v = ±0.9, two shocks              19.712   +0.000000   6.442e-03    S|C|S      0
-double rarefaction  —  v = ∓0.9               0.049531   +0.000000   2.718e-03    R|C|R      0
-ultrarelativistic  —  v = ±0.999, W=22          2082.2   +0.000000   1.046e-02    S|C|S      0
-```
+## 02 gallery
 
-`waves` is the exact wave configuration — `R` rarefaction, `C` contact, `S` shock — and `f.back`
-counts the steps the admissibility safeguard had to redo. Zero everywhere here: none of these five
-is hard enough to need it. `06` is.
+Five Riemann problems on 800 cells. A rarefaction, a contact and a shock (Sod), a blast wave with a
+pressure ratio of 1000, two collisions that make two shocks, and two rarefactions that leave a
+region of low pressure. The contact is visible only in the density $`n`$.
 
-![the five canonical relativistic Riemann problems](figures/gallery.png)
+<p align="center"><img src="figures/02_gallery.png" alt="Five Riemann problems" width="100%"></p>
 
-## And `04`
+## 03 SRHD and W1
 
-A Gaussian pressure pulse splitting into two sound waves, each of half the amplitude, travelling at
-±c_s = ±0.8165:
+Left, the fastest characteristic speed. In `W1` it reaches $`\sqrt\Gamma \approx 1.29`$ at
+$`\Gamma = 5/3`$. Right, the same initial data in both systems. Each converges to its own exact
+solution, and the two star pressures differ by 30 %.
 
-![a pulse splitting into two sound waves](figures/pulse_evolution.png)
+<p align="center"><img src="figures/03_srhd_vs_w1.png" alt="SRHD and W1" width="100%"></p>
 
-## A few results worth knowing before you start
+## 04 own initial data
 
-* `limiter = :mc` at Nx = 800 is **2.5× more accurate than `limiter = :none` at Nx = 6400**, and
-  roughly **50× faster** (`05`; the error is deterministic, the speed-up swings with machine load).
-  First order is almost never the economical choice.
-* The safeguard is free when nothing is wrong — `nfallback == 0` on every ordinary run — and it is
-  what keeps a v = ±0.999 double rarefaction alive (`06`).
-* `W1` is not a small correction to `SRHD`. If you want physics, use `SRHD` (`03`).
+A Gaussian pulse of pressure, $`p = 1 + 4\,e^{-(x-0.5)^2/0.05^2}`$, splits into two waves. They run
+faster than sound in the fluid at rest (white dashed lines) and steepen at the front. The example
+also drives `hydro_rhs!` with its own SSPRK2 loop and gets the same bits as `simulate`.
 
-The `bench/` directory is a different thing: those scripts are pass/fail gates with thresholds,
-meant for CI. These are meant to be read.
+<p align="center"><img src="figures/04_pulse.png" alt="A pressure pulse" width="100%"></p>
+
+## 05 choosing a scheme
+
+The error of $`p`$ in the shock tube of Sod against the number of cells and against the wall time.
+Every limiter beats the first-order scheme by far, at the same cost. The printed tables also
+compare the three Riemann solvers and the two integrators.
+
+<p align="center"><img src="figures/05_schemes.png" alt="Error against cells and against time" width="100%"></p>
+
+## 06 near vacuum
+
+Two streams that move apart at $`\pm v`$. The exact pressure between them is
+$`p_0 \exp[-(\Gamma/\sqrt{\Gamma-1}) \operatorname{atanh} v]`$. Without the safeguard the default scheme
+stops at $`v = 0.95`$ with a negative pressure. With it every run goes through. The plateau is too
+high close to vacuum, see [the notes](../docs/NOTES.md).
+
+<p align="center"><img src="figures/06_vacuum.png" alt="Two rarefactions" width="70%"></p>
