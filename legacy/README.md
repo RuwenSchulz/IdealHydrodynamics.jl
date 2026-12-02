@@ -37,9 +37,3 @@ here **digit-for-digit**, so nothing about the old answers is lost by moving.
 
 `../bench/legacy_defects.jl` re-runs the defect reproductions; it transcribes the defective
 expressions rather than including these files, so it keeps working as the record after the fixes.
-
-## `../assets/sod_shock.png`
-
-The preview image the original README linked to, left where it is so that external links to
-`.../raw/main/assets/sod_shock.png` keep resolving. The figures the current code produces live in
-[`../bench/figures/`](../bench/figures) and [`../examples/figures/`](../examples/figures).

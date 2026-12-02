@@ -33,6 +33,7 @@
   figures use one style (`examples/plot_style.jl`) with colours that can be told apart with a
   red-green colour deficiency. The comments of `test/` and `bench/` were rewritten. Their code parses
   to the same expressions as before.
+* `assets/sod_shock.png`, the image of the first README, is deleted.
 * Found while rewriting the examples. The output of example 06 shown in the old README was older
   than characteristic limiting. With the current default the safeguard acts only a few times, and
   without it the run stops at `v = 0.95`. Close to vacuum the default scheme does not converge to the
